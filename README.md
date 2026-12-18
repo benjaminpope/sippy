@@ -42,12 +42,47 @@ convention, **not Parseval**: the operator is not unitary; `noise_amp2()` gives 
   trend, high-band excess), after removing a few common modes each pass.
 * `choose_k(...)`: K by cross-validation over held-out stars, 1-SE rule.
 
-The caller supplies the input matrix. Three options were scoped on real data: (1) raw SAP flux of the
-ensemble; (2) the k2sc (v2) time-trend component; (3) the k2sc position-corrected flux. `k2sc_inputs.py`
-is a thin optional wrapper that imports k2sc lazily (it needs ~17 GB per star, so it is NOT a
-dependency; untested beyond an import guard).
+* `build_basis_from_k2sc(stars, k, input)`: the same from per-star k2sc outputs (next section).
 
-## Scoping result (TESS Sector 20, camera 1, CCD 4)
+## Default input: the k2sc position-corrected flux
+
+`build_basis(flux, mask, k)` takes any (n_star, n_cad) matrix and is unchanged. The documented entry
+point for real data is `build_basis_from_k2sc(stars, k=8, input="k2sc_corrected")`, which takes one
+`K2scStar` per ensemble star (cadence number, time, flux, the k2sc position component `tr_position`,
+the k2sc time-trend component `tr_time`, quality), aligns the stars by cadence number (stars may have
+dropped different cadences), and builds the basis from relative flux. `input` is:
+
+* `"k2sc_corrected"` (**default**): flux minus the position component (its median removed); the time
+  trend is kept.
+* `"k2sc_trend"`: the k2sc time-trend component alone, offered for slow trends.
+* `"raw"`: the SAP flux as given, no k2sc component. SPOC CBVs (`load_spoc_cbvs`) remain an alternative basis.
+
+Why the default: on the one field tested (TESS sector 20, camera 1 CCD 4; 25 held-out stars whose own k2sc
+position correction was applied; 8 vectors), the held-out residual relative to no correction, at
+1 d / 85 muHz / 1000 muHz (lower is better), was
+
+| basis input | 1 d | 85 muHz | 1000 muHz |
+|---|---|---|---|
+| k2sc position-corrected flux | 0.38 | 0.63 | 0.85 |
+| k2sc time trend | 0.31 | 0.97 | 0.99 |
+| raw SAP | 0.48 | 0.73 | 0.86 |
+| SPOC single-scale CBVs | 0.35 | 0.80 | 0.86 |
+
+The corrected flux is best at 85 and 1000 muHz and third at 1 d, where the time trend and SPOC are
+lower. This is one field and one test: it is the evidence for a default, not a general result. The
+table in the next section is an earlier scoping on the same field with a different target and vector
+counts, where the k2sc bases did not beat raw SAP; the two are not directly comparable.
+
+k2sc is **not a dependency** and is imported lazily by `run_k2sc` only. k2sc v2 (branch `v2-dev`) needs
+about 17 GB and a minute per star, so it cannot run in CI or on a laptop's quick tier; give it TESS
+`POS_CORR1` / `POS_CORR2` as its position inputs `x`, `y` (not per-star centroids). The tests build
+synthetic components and never call k2sc, so **the real k2sc call is untested**.
+
+Missing data follow the package convention: non-finite cadences (or quality != 0) are missing for that
+star only and get zero weight; `K2scBasis.frac_valid` reports each star's coverage (use `screen_variables`
+or your own cut). A star with no valid cadence at all raises `ValueError`.
+
+## Earlier scoping result (TESS Sector 20, camera 1, CCD 4)
 
 170 stars of Tmag 8.5-11.5 (138 quiet after screening; 25 held out). Held-out residual scatter
 relative to no correction, at 1 h / 1 d / 85 muHz / 1000 muHz (lower is better):
@@ -72,4 +107,5 @@ Frequencies equal to a frequency in the basis make `G` singular (leverage 0).
 
 ## Development
 
-`uv venv --python 3.12 .venv && uv pip install -e . pytest`, then `pytest -q` (about 4 s, all synthetic).
+`uv venv --python 3.12 .venv && uv pip install -e '.[test]'`, then `pytest -q` (about 10 s, all synthetic).
+CI runs the same on Python 3.12 with CPU-only JAX and no k2sc.
