@@ -1,0 +1,19 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cbvpgram"
+version = "0.0.1"
+description = "Periodogram analytically marginalised over a common-mode systematics basis (first version, local only)"
+requires-python = ">=3.12"
+dependencies = ["jax", "numpy", "scipy", "astropy"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cbvpgram"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
