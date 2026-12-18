@@ -36,7 +36,7 @@ def k2sc_relative_flux(time, flux, x, y, quality, kind="time_trend", **kwargs) -
     """Run k2sc on one star and return the chosen component as relative flux (n_cad,).
 
     ``x``, ``y`` are per-star centroids or a pointing proxy (the scoping used TESS POS_CORR).
-    Stack the results over stars to form the ``flux`` matrix for :func:`cbvpgram.build_basis`.
+    Stack the results over stars to form the ``flux`` matrix for :func:`sippy.build_basis`.
     """
     time, flux = np.asarray(time, float), np.asarray(flux, float)
     if kind == "sap":

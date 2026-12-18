@@ -3,7 +3,7 @@ import pytest
 from astropy.timeseries import LombScargle
 from scipy import stats
 
-import cbvpgram as cp
+import sippy as cp
 
 
 def explicit_ls(t, y, sigma, nu, cols):

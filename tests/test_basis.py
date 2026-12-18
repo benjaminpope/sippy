@@ -3,7 +3,7 @@ import pytest
 from astropy.io import fits
 from scipy.linalg import subspace_angles
 
-import cbvpgram as cp
+import sippy as cp
 
 
 @pytest.fixture(scope="module")
@@ -65,7 +65,7 @@ def test_spoc_loader_synthetic():
 
 
 def test_k2sc_wrapper_import_guard():
-    from cbvpgram import k2sc_inputs as ki
+    from sippy import k2sc_inputs as ki
     rel = ki.relative_flux(np.array([2.0, 2.2, 1.8]), np.array([2.0, 2.0, 2.0]), np.array([True, True, False]))
     assert np.isnan(rel[2]) and abs(np.nanmedian(rel)) < 1e-12
     if not ki.k2sc_available():

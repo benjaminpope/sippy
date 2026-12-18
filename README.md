@@ -1,4 +1,4 @@
-# cbvpgram (placeholder name; FIRST VERSION; local only, no remote)
+# sippy (placeholder name; FIRST VERSION; local only, no remote)
 
 A periodogram that analytically marginalises over a common-mode systematics basis, for
 photometry of very bright stars (halo photometry) where the light curve cannot be detrended

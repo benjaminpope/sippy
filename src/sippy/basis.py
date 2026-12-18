@@ -47,7 +47,7 @@ class Basis:
     @property
     def physical_coefficients(self) -> np.ndarray:
         """Coefficients in the units of the input flux (``coefficients * scales``): the ensemble to
-        pass to :func:`cbvpgram.lambda_from_coefficients` for a target on the same flux scale."""
+        pass to :func:`sippy.lambda_from_coefficients` for a target on the same flux scale."""
         return self.coefficients * self.scales[:, None]
 
 

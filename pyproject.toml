@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "cbvpgram"
+name = "sippy"
 version = "0.0.1"
 description = "Periodogram analytically marginalised over a common-mode systematics basis (first version, local only)"
 requires-python = ">=3.12"
@@ -13,7 +13,7 @@ dependencies = ["jax", "numpy", "scipy", "astropy"]
 test = ["pytest"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/cbvpgram"]
+packages = ["src/sippy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

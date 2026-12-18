@@ -1,4 +1,4 @@
-"""cbvpgram: periodogram marginalised over a common-mode systematics basis (first version)."""
+"""sippy: periodogram marginalised over a common-mode systematics basis (first version)."""
 import jax
 
 jax.config.update("jax_enable_x64", True)
