@@ -174,3 +174,79 @@ def test_lazy_import_fails_clearly_when_k2sc_absent(monkeypatch):
     assert abs(np.nanmedian(out)) < 1e-12
     with pytest.raises(ValueError, match="kind must be"):
         ki.k2sc_relative_flux(t, np.ones(10), None, None, np.zeros(10), kind="nope")
+
+
+def _stub_k2sc(monkeypatch, success):
+    """Mimic k2sc v2-dev's layout: the package does NOT expose detrend_array, k2sc.pipeline does."""
+    import types
+    pkg = types.ModuleType("k2sc")
+    pipe = types.ModuleType("k2sc.pipeline")
+    calls = {}
+
+    def detrend_array(time, flux, *, x=None, y=None, quality=None, mission=None, splits=None, **kw):
+        calls.update(x=x, y=y, mission=mission, splits=splits)
+        return types.SimpleNamespace(tr_position=0.01 * flux, tr_time=0.99 * flux, success=success)
+
+    pipe.detrend_array = detrend_array
+    pkg.pipeline = pipe
+    monkeypatch.setitem(sys.modules, "k2sc", pkg)
+    monkeypatch.setitem(sys.modules, "k2sc.pipeline", pipe)
+    assert not hasattr(pkg, "detrend_array")
+    return calls
+
+
+@pytest.mark.parametrize("success", [True, False])
+def test_run_k2sc_uses_pipeline_and_records_success(monkeypatch, world, success):
+    calls = _stub_k2sc(monkeypatch, success)
+    d = world["stars"][0]
+    star = cp.run_k2sc(d["t"], d["flux"], d["pos"], d["tt"], cadenceno=d["cad"])
+    assert star.success is success and calls["mission"] == "TESS"
+    np.testing.assert_allclose(star.position, 0.01 * d["flux"])
+    np.testing.assert_allclose(star.time_trend, 0.99 * d["flux"])
+    stars = _make(world)
+    stars[1].success = success
+    if success:
+        r = cp.build_basis_from_k2sc(stars, k=2)
+        assert r.converged.all()
+    else:
+        with pytest.warns(UserWarning, match=r"stars \[1\]"):
+            r = cp.build_basis_from_k2sc(stars, k=2)
+        assert not r.converged[1] and r.converged.sum() == M - 1   # kept, not excluded
+        assert np.isfinite(r.vectors).all()
+
+
+def test_cadences_with_no_valid_star_are_nan_in_vectors(world):
+    stars = _make(world)
+    for s in stars:                      # spacecraft-wide flag, as a momentum dump
+        s.quality = s.quality.copy()
+        s.quality[[50, 51]] = 1
+    r = cp.build_basis_from_k2sc(stars, k=3)
+    assert np.isnan(r.vectors[[50, 51]]).all()
+    keep = np.setdiff1d(np.arange(NT), [50, 51])
+    assert np.isfinite(r.vectors[keep]).all()
+    np.testing.assert_allclose(r.vectors[keep].T @ r.vectors[keep], np.eye(3), atol=1e-8)
+    assert np.isfinite(r.time).all()     # times still known, so screen_variables(r.time, r.matrix) works
+    sc = cp.screen_variables(r.time, r.matrix, n_modes=2, hf_band_uhz=None)
+    assert sc.flagged.shape == (M,)
+    # an explicit-grid cadence no star has: also NaN (and NaN time)
+    r2 = cp.build_basis_from_k2sc(_make(world), k=2, cadenceno=np.r_[world["cad"][:100], 10**6])
+    assert np.isnan(r2.vectors[-1]).all() and np.isnan(r2.time[-1]) and np.isfinite(r2.vectors[:-1]).all()
+
+
+def test_nan_time_makes_cadence_invalid(world):
+    stars = _make(world)
+    stars[0].time = stars[0].time.copy(); stars[0].time[10] = np.nan
+    m, _, t = ki.ensemble_matrix(stars, "raw")
+    assert np.isnan(m[0, 10]) and np.isfinite(m[1, 10]) and np.isfinite(t[10])
+
+
+def test_cadenceno_and_baseline_validation(world):
+    with pytest.raises(ValueError, match="finite"):
+        ki.K2scStar([1.0, np.nan, 3.0], [0, 1, 2], [1, 1, 1.0])
+    stars = _make(world)
+    for bad in ([], [[1, 2], [3, 4]], [1.0, np.nan], [3, 2, 1]):
+        with pytest.raises(ValueError, match="cadenceno grid"):
+            ki.ensemble_matrix(stars, "raw", cadenceno=bad)
+    neg = ki.K2scStar(world["cad"], world["t"], -np.ones(NT))
+    with pytest.raises(ValueError, match="must be positive"):
+        ki.ensemble_matrix([neg], "raw")

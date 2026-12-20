@@ -80,7 +80,9 @@ synthetic components and never call k2sc, so **the real k2sc call is untested**.
 
 Missing data follow the package convention: non-finite cadences (or quality != 0) are missing for that
 star only and get zero weight; `K2scBasis.frac_valid` reports each star's coverage (use `screen_variables`
-or your own cut). A star with no valid cadence at all raises `ValueError`.
+or your own cut). A star with no valid cadence at all raises `ValueError`. Grid cadences no star has are NaN
+in `K2scBasis.vectors`, as `load_spoc_cbvs` does for gaps, so `valid_cadences` drops them. `K2scStar.success`
+records k2sc's GP convergence flag; unconverged stars trigger a warning and are kept (`K2scBasis.converged`).
 
 ## Earlier scoping result (TESS Sector 20, camera 1, CCD 4)
 
