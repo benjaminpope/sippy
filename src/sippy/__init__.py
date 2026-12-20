@@ -12,10 +12,12 @@ from .periodogram import (  # noqa: E402
     systematics_curve,
 )
 from .basis import Basis, build_basis, choose_k, fit_coefficients, screen_variables  # noqa: E402
+from .k2sc_inputs import K2scBasis, K2scStar, build_basis_from_k2sc, ensemble_matrix, run_k2sc  # noqa: E402
 from .spoc import load_spoc_cbvs  # noqa: E402
 
 __all__ = [
-    "Basis", "NullCalibration", "Periodogram", "build_basis", "calibrate_null", "choose_k",
-    "fit_coefficients", "lambda_from_coefficients", "load_spoc_cbvs", "periodogram",
-    "screen_variables", "systematics_curve",
+    "Basis", "K2scBasis", "K2scStar", "NullCalibration", "Periodogram", "build_basis",
+    "build_basis_from_k2sc", "calibrate_null", "choose_k", "ensemble_matrix", "fit_coefficients",
+    "lambda_from_coefficients", "load_spoc_cbvs", "periodogram", "run_k2sc", "screen_variables",
+    "systematics_curve",
 ]
