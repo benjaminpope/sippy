@@ -173,6 +173,9 @@ def fit_coefficients(vectors, y, mask=None, fit_const=True) -> np.ndarray:
         if mask.shape != y.shape:
             raise ValueError(f"mask must have the same shape as y {y.shape}, got {mask.shape}")
         ok &= mask
+    if not np.all(np.isfinite(vectors[ok])):
+        raise ValueError("vectors contain non-finite values on cadences where y is used; exclude "
+                         "them with mask (for SPOC CBVs, sippy.spoc.valid_cadences gives it)")
     n_par = vectors.shape[1] + bool(fit_const)
     if ok.sum() < n_par:
         raise ValueError(f"only {ok.sum()} good cadences for {n_par} parameters")
@@ -262,7 +265,7 @@ def _common_mode_residuals(x, ok, surv, n_modes):
     b = build_basis(x[surv], ok[surv], k=n_modes)
     res = np.full_like(x, np.nan)
     for i in range(x.shape[0]):
-        c = np.zeros(n_modes)
+        c = np.zeros(b.vectors.shape[1])   # fewer than n_modes if there are fewer survivors
         if ok[i].sum() > n_modes + 1:
             c = fit_coefficients(b.vectors, x[i], ok[i])
         res[i] = x[i] - b.vectors @ c
@@ -375,6 +378,8 @@ def screen_variables(t_days, flux, mask=None, n_modes=3, max_iter=8, tmag=None, 
         raise ValueError("t_days must be finite")
     if tmag is not None and np.shape(tmag) != (m,):
         raise ValueError(f"tmag must have one value per star (shape ({m},)), got shape {np.shape(tmag)}")
+    if tmag is not None and not np.all(np.isfinite(np.asarray(tmag, float))):
+        raise ValueError("tmag must be finite for every star (drop stars without a magnitude)")
     if not (n_modes >= 1 and max_iter >= 1):
         raise ValueError("n_modes and max_iter must be at least 1")
     f_uhz, fmax = _frequency_grid_uhz(t, fmax_uhz, oversample)
@@ -512,6 +517,11 @@ def choose_k(flux, mask=None, k_max=15, n_folds=5, block=None, nbin=None, n_iter
     nbin = int(nbin or max(min(30, block // 2), 1))
     rng = np.random.default_rng(seed)
     folds = np.array_split(rng.permutation(m), n_folds)
+    k_avail = min(m - max(len(f) for f in folds), nt)   # rank of the smallest training basis
+    if k_max > k_avail:
+        raise ValueError(f"k_max={k_max} but the smallest training fold has only {k_avail} stars "
+                         f"(or cadences), so at most {k_avail} vectors; lower k_max or n_folds, "
+                         "or add stars")
     ks = np.arange(0, k_max + 1)
     half = (np.arange(nt) // block) % 2                 # alternate blocks: 0, 1, 0, 1, ...
     out = np.full((m, len(ks)), np.nan)

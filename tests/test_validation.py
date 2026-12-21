@@ -33,6 +33,15 @@ def test_periodogram_rejects_bad_input(lc, change, match):
         cp.periodogram(kw["t"], kw["y"], kw["sigma"], kw["freqs"], basis=kw["A"], Lambda=kw.get("Lambda"))
 
 
+def test_lambda_needs_a_basis_and_tolerates_rounding_asymmetry(lc):
+    with pytest.raises(ValueError, match="Lambda was given without a basis"):
+        cp.periodogram(lc["t"], lc["y"], lc["sigma"], lc["freqs"], Lambda=np.ones(2))
+    # a covariance symmetric up to rounding (zero off-diagonals off by ~1e-17) is accepted
+    lam = np.array([[1.0, 1e-17], [0.0, 4.0]])
+    pg = cp.periodogram(lc["t"], lc["y"], lc["sigma"], lc["freqs"], basis=lc["A"], Lambda=lam)
+    assert np.all(np.isfinite(pg.z))
+
+
 def test_periodogram_rejects_nan_time(lc):
     t = lc["t"].copy()
     t[3] = np.nan
@@ -67,6 +76,13 @@ def test_fit_coefficients_checks():
     mask[:2] = True
     with pytest.raises(ValueError, match="only 2 good cadences for 3 parameters"):
         cp.fit_coefficients(v, y, mask=mask)
+    v_gap = v.copy()
+    v_gap[5] = np.nan
+    with pytest.raises(ValueError, match="vectors contain non-finite values"):
+        cp.fit_coefficients(v_gap, y)
+    mask = np.ones(50, bool)
+    mask[5] = False
+    assert np.all(np.isfinite(cp.fit_coefficients(v_gap, y, mask=mask)))
     # a single vector may be given as 1-D
     np.testing.assert_allclose(cp.fit_coefficients(v[:, 0], v[:, 0] * 2.5 + 1.0), [2.5])
 
@@ -84,8 +100,13 @@ def test_basis_builders_checks():
         cp.screen_variables(t, flux[:4], tmag=np.ones(3))
     with pytest.raises(ValueError, match="max_iter must be at least 1"):
         cp.screen_variables(t, flux[:4], max_iter=0)
+    with pytest.raises(ValueError, match="tmag must be finite"):
+        cp.screen_variables(t, flux[:4], tmag=np.array([9.0, np.nan, 10.0, 11.0]))
     with pytest.raises(ValueError, match="at least 2 stars"):
         cp.choose_k(flux[:1])
+    # 10 stars in 5 folds leaves 8 training stars, too few for k_max=15
+    with pytest.raises(ValueError, match="k_max=15 but the smallest training fold has only 8"):
+        cp.choose_k(rng.standard_normal((10, 300)))
 
 
 def test_result_repr_is_short(lc):

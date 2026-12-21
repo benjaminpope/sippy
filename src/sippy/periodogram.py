@@ -71,7 +71,11 @@ def _lambda_inv(lam, k: int) -> np.ndarray:
                          f"got shape {lam.shape}")
     if not np.all(np.isfinite(lam)):
         raise ValueError("a (K, K) Lambda must be finite (use a (K,) vector with inf for flat priors)")
-    if not np.allclose(lam, lam.T, rtol=1e-10, atol=0.0):
+    d = np.diag(lam)
+    if np.any(d <= 0):
+        raise ValueError("a (K, K) Lambda must have positive variances on its diagonal")
+    # symmetric to rounding, relative to the scale of each pair of columns
+    if np.any(np.abs(lam - lam.T) > 1e-10 * np.sqrt(np.outer(d, d))):
         raise ValueError("a (K, K) Lambda must be symmetric")
     try:
         np.linalg.cholesky(lam)
@@ -85,6 +89,8 @@ def _make_op(t, sigma, basis, lam, fit_mean) -> _Op:
     sigma = as_sigma(sigma, t)
     cols = [np.ones((t.size, 1))] if fit_mean else []
     k_b = 0
+    if basis is None and lam is not None:
+        raise ValueError("Lambda was given without a basis; pass basis=... too, or drop Lambda")
     if basis is not None:
         basis = as_basis(basis, t.size)
         if not np.all(np.isfinite(basis)):
@@ -92,6 +98,8 @@ def _make_op(t, sigma, basis, lam, fit_mean) -> _Op:
                              "(for SPOC CBVs, sippy.spoc.valid_cadences gives the mask)")
         cols.append(basis)
         k_b = basis.shape[1]
+        if k_b == 0 and lam is not None:
+            raise ValueError("Lambda was given but the basis has no columns; drop Lambda")
     a = np.hstack(cols) if cols else np.zeros((t.size, 0))
     kf = a.shape[1]
     ci = 1.0 / sigma**2
