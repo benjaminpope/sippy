@@ -57,6 +57,7 @@ plugins:
 # ===== Navigation =====
 nav:
   - Home: index.md
-  - "Worked example": example.md
+  - "Worked example (synthetic)": example.md
+  - "Worked example (TESS, ν Indi)": nu_indi.md
   - Method: method.md
   - "API reference": api.md

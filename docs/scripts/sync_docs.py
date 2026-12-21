@@ -2,14 +2,17 @@
 
 * ``docs/index.md`` from ``README.md`` (links to ``docs/*.md`` become links
   between pages; other relative links point at the file on GitHub).
-* ``docs/example.md`` and its figures in ``docs/generated/`` from the
-  executed notebook ``docs/notebooks/example.ipynb``.
+* ``docs/example.md``, ``docs/nu_indi.md`` and their figures in
+  ``docs/generated/`` from the executed notebooks in ``docs/notebooks/``.
 
 A slimmed-down port of virgil's ``scripts/sync_tutorial_docs.py``. It does
-not execute the notebook: run it first, e.g.
+not execute the notebooks: run one first, e.g.
 
     jupyter execute --inplace docs/notebooks/example.ipynb
     python docs/scripts/sync_docs.py
+
+``nu_indi.ipynb`` downloads TESS data from MAST when it is executed
+(needs ``astroquery``), so it is run by hand and committed with its outputs.
 """
 
 from __future__ import annotations
@@ -21,7 +24,10 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 REPO_FILE_URL = "https://github.com/benjaminpope/sippy/blob/main/"
-NOTEBOOKS = {"docs/notebooks/example.ipynb": "docs/example.md"}
+NOTEBOOKS = {
+    "docs/notebooks/example.ipynb": "docs/example.md",
+    "docs/notebooks/nu_indi.ipynb": "docs/nu_indi.md",
+}
 
 _ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
 # Machine-specific prefixes in warnings keep only what follows them.
