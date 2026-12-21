@@ -44,6 +44,29 @@ def test_offsets_drop_first_segment_with_fit_mean():
     design_with_first = np.column_stack([design, first_ind])
     assert np.linalg.matrix_rank(design_with_first) < design_with_first.shape[1]
 
+    # Single-segment fit_mean=False keeps offset:seg0; 4-segment fit_mean=False offsets have full rank.
+    t_single = np.arange(400) * DT
+    rb_single_nm = sippy.ramp_basis(t_single, 100.0, taus=(0.1,), fit_mean=False)
+    assert "offset:seg0" in rb_single_nm.labels
+
+    off_idx_nm = [i for i, lab in enumerate(rb_nomean.labels) if lab.startswith("offset")]
+    assert len(off_idx_nm) == 4
+    off_cols_nm = rb_nomean.vectors[:, off_idx_nm]
+    assert np.linalg.matrix_rank(off_cols_nm) == off_cols_nm.shape[1]
+
+    # With fit_mean=False, the basis represents a large global mean + segment steps while recovering a sinusoid.
+    n_per_seg = 600
+    t_nm = _make_segments(n_seg=4, n_per_seg=n_per_seg, gap_days=0.5)
+    y_nm = 1e4 + 300.0 * np.cos(2 * np.pi * 100.0 * t_nm - 0.7)
+    for s in range(4):
+        y_nm[s * n_per_seg : (s + 1) * n_per_seg] += 2000.0 * s
+    rb_nm = sippy.ramp_basis(t_nm, 100.0, fit_mean=False)
+    freqs_nm = np.array([17.3, 100.0])
+    pg_nm = sippy.periodogram(
+        t_nm, y_nm, 100.0, freqs_nm, basis=rb_nm.vectors, Lambda=rb_nm.Lambda, fit_mean=False
+    )
+    assert abs(pg_nm.amplitude[1] - 300.0) / 300.0 <= 0.01
+
 
 def test_joint_solve_not_singular():
     rng = np.random.default_rng(10)
@@ -62,12 +85,25 @@ def test_columns_weighted_standardised():
     rng = np.random.default_rng(11)
     t = _make_segments(n_seg=4, n_per_seg=1500, gap_days=0.5)
     sigma = rng.uniform(50.0, 200.0, t.size)
-    rb = sippy.ramp_basis(t, sigma)
+    rb = sippy.ramp_basis(t, sigma, fit_mean=True)
     assert rb.vectors.shape[1] > 0
     w = 1.0 / sigma**2
     w_mean = (w[:, None] * rb.vectors).sum(axis=0) / w.sum()
     w_rms = np.sqrt((w[:, None] * rb.vectors**2).sum(axis=0) / w.sum())
     assert np.all(np.abs(w_mean) < 1e-9)
+    np.testing.assert_allclose(w_rms, 1.0, rtol=1e-9)
+
+
+def test_columns_weighted_rms_without_fit_mean():
+    rng = np.random.default_rng(11)
+    t = _make_segments(n_seg=4, n_per_seg=1500, gap_days=0.5)
+    sigma = rng.uniform(50.0, 200.0, t.size)
+    rb = sippy.ramp_basis(t, sigma, fit_mean=False)
+    assert rb.vectors.shape[1] > 0
+    w = 1.0 / sigma**2
+    w_mean = (w[:, None] * rb.vectors).sum(axis=0) / w.sum()
+    w_rms = np.sqrt((w[:, None] * rb.vectors**2).sum(axis=0) / w.sum())
+    assert np.all(w_mean > 0.0)
     np.testing.assert_allclose(w_rms, 1.0, rtol=1e-9)
 
 
@@ -156,6 +192,23 @@ def test_pure_sinusoid_recovered_exactly():
         np.testing.assert_allclose(pg.amplitude[idx], 300.0, rtol=1e-6)
 
 
+def test_sinusoid_recovered_with_ramps_and_steps():
+    n_per_seg = 600
+    t = _make_segments(n_seg=4, n_per_seg=n_per_seg, gap_days=0.5)
+    nu0 = 100.0
+    y = 300.0 * np.cos(2 * np.pi * nu0 * t - 0.7)
+    for s in range(4):
+        a, b = s * n_per_seg, (s + 1) * n_per_seg
+        y[a:b] += 5000.0 * np.exp(-(t[a:b] - t[a]) / 0.3) + 2000.0 * s
+
+    rb = sippy.ramp_basis(t, 100.0, fit_mean=True)
+    pg_with = sippy.periodogram(t, y, 100.0, np.array([nu0]), basis=rb.vectors, Lambda=rb.Lambda, fit_mean=True)
+    pg_none = sippy.periodogram(t, y, 100.0, np.array([nu0]), basis=None, fit_mean=True)
+
+    assert abs(pg_with.amplitude[0] - 300.0) / 300.0 <= 0.01
+    assert abs(pg_none.amplitude[0] - 300.0) / 300.0 > 0.01
+
+
 def test_ramp_removed_from_high_frequency():
     # Deviation from 2000-cadence segments: high-frequency step/ramp leakage power scales as
     # 1/N^2 while white-noise power scales as 1/N, so 4 x 2000 cadences gives median no-basis /
@@ -222,7 +275,11 @@ def test_matches_explicit_penalised_solve():
         normal = design.T @ (w[:, None] * design) + np.diag(pen)
         rhs = design.T @ (w * y)
         theta = np.linalg.solve(normal, rhs)
+        cov_explicit = np.linalg.inv(normal)[:2, :2]
+        z_explicit = float(theta[:2] @ np.linalg.solve(cov_explicit, theta[:2]))
         np.testing.assert_allclose(pg.a_hat[0], theta[:2], rtol=1e-6)
+        np.testing.assert_allclose(pg.cov[0], cov_explicit, rtol=1e-6)
+        np.testing.assert_allclose(pg.z[0], z_explicit, rtol=1e-6)
 
 
 def test_combine_bases():
@@ -285,3 +342,11 @@ def test_validation():
         sippy.ramp_basis(t, 100.0, l2_exp=0.0)
     with pytest.raises(ValueError):
         sippy.ramp_basis(t, 100.0, l2_offset=-1e-6)
+    for bad_frac in (0.0, -0.2, np.inf, np.nan):
+        with pytest.raises(ValueError):
+            sippy.ramp_basis(t, 100.0, max_tau_fraction=bad_frac)
+
+    # Zero-duration segment skips exponentials cleanly
+    t_zero = np.zeros(15)
+    assert sippy.ramp_basis(t_zero, 100.0, fit_mean=True).labels == ()
+    assert sippy.ramp_basis(t_zero, 100.0, fit_mean=False).labels == ("offset:seg0",)

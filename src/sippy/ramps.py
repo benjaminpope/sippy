@@ -2,9 +2,10 @@
 
 After a data gap (downlink, safe mode, sector boundary), space-telescope light curves often jump
 and relax roughly exponentially over ~0.1--2 days. :func:`ramp_basis` builds decaying exponential
-columns anchored at the start of each segment and one step-offset indicator per segment, standardised
-to inverse-variance weighted zero mean and unit RMS, paired with prior variances ``Lambda`` scaled
-to the data precision ``sum(1 / sigma**2)``.
+columns anchored at the start of each segment and one step-offset indicator per segment, centred on
+their inverse-variance weighted mean when ``fit_mean=True`` and left uncentred when
+``fit_mean=False``, scaled to inverse-variance weighted unit RMS, and paired with prior variances
+``Lambda`` scaled to the data precision ``sum(1 / sigma**2)``.
 
 Time ``t`` is in **days** throughout this module; ``freqs`` passed to :func:`sippy.periodogram` must
 therefore be in **cycles per day** (or the caller converts ``freqs`` / ``t`` consistently outside
@@ -81,17 +82,22 @@ def ramp_basis(
     """Build a gap-anchored ramp and segment-offset basis from timestamps ``t`` (days) and ``sigma``.
 
     Each segment with at least ``min_points`` cadences receives an exponential ``exp(-(t - t_start)/tau)``
-    (evaluated on that segment's slice only, zero elsewhere) for every ``tau`` in ``taus`` satisfying
-    ``tau <= max_tau_fraction * duration``, plus an optional indicator column (omitted on the first
-    segment when ``fit_mean=True``, emitted on all segments when ``fit_mean=False``). The ``fit_mean``
-    passed to :func:`ramp_basis` must equal the ``fit_mean`` passed to :func:`sippy.periodogram`.
+    (evaluated on that segment's slice only, zero elsewhere; skipped if the segment has zero duration)
+    for every ``tau`` in ``taus`` satisfying ``tau <= max_tau_fraction * duration``, plus an optional
+    indicator column (omitted on the first segment when ``fit_mean=True``, emitted on all segments
+    when ``fit_mean=False``). The ``fit_mean`` passed to :func:`ramp_basis` must equal the ``fit_mean``
+    passed to :func:`sippy.periodogram`.
+
+    Columns are centred on their weighted mean (weights ``1 / sigma**2``) only when ``fit_mean=True``;
+    when ``fit_mean=False`` they are not centred and are scaled by the weighted RMS of the uncentred
+    column (columns with weighted RMS below ``1e-12`` are dropped). Thus with ``fit_mean=False`` a
+    single segment keeps its ``offset:seg0`` column, ``M`` segments give ``M`` offset columns of full
+    column rank, and the basis can represent a non-zero mean. Surviving columns are assigned prior
+    variance ``1 / (l2 * sum(1 / sigma**2))``.
 
     Runs shorter than ``min_points`` cadences are dropped from ``RampBasis.segments``, so their
     cadences get no columns of their own and ``seg{i}`` labels index the kept segments only; with
-    ``fit_mean=False`` such cadences are modelled at level zero. Surviving columns are standardised
-    to weighted zero mean and weighted unit RMS under weights ``1 / sigma**2`` (columns with
-    weighted RMS below ``1e-12`` are dropped) and assigned prior variance
-    ``1 / (l2 * sum(1 / sigma**2))``.
+    ``fit_mean=False`` such cadences are modelled at level zero.
     """
     t_arr = _validate_t(t)
     sigma_raw = np.asarray(sigma, dtype=float)
@@ -113,8 +119,8 @@ def ramp_basis(
         raise ValueError("l2_exp must be finite and positive")
     if not np.isfinite(l2_offset) or l2_offset <= 0:
         raise ValueError("l2_offset must be finite and positive")
-    if np.isnan(max_tau_fraction) or max_tau_fraction < 0:
-        raise ValueError("max_tau_fraction must be non-negative")
+    if not np.isfinite(max_tau_fraction) or max_tau_fraction <= 0:
+        raise ValueError("max_tau_fraction must be finite and positive")
 
     segs = tuple(split_segments(t_arr, gap=gap, min_points=min_points))
     n = t_arr.size
@@ -139,23 +145,24 @@ def ramp_basis(
     for si, (a, b) in enumerate(segs):
         ts = t_arr[a:b] - t_arr[a]
         duration = float(ts[-1])
-        for tau in taus_arr:
-            tau_f = float(tau)
-            if tau_f > max_tau_fraction * duration:
-                continue
-            v = np.zeros(n, dtype=float)
-            v[a:b] = np.exp(-ts / tau_f)
-            vc = v - float(np.dot(p, v))
-            rms = float(np.sqrt(np.dot(p, vc * vc)))
-            if rms < 1e-12:
-                continue
-            cols.append(vc / rms)
-            lams.append(lam_exp)
-            labels.append(f"exp:seg{si}:tau{tau_f:g}")
+        if duration > 0.0:
+            for tau in taus_arr:
+                tau_f = float(tau)
+                if tau_f > max_tau_fraction * duration:
+                    continue
+                v = np.zeros(n, dtype=float)
+                v[a:b] = np.exp(-ts / tau_f)
+                vc = v - float(np.dot(p, v)) if fit_mean else v
+                rms = float(np.sqrt(np.dot(p, vc * vc)))
+                if rms < 1e-12:
+                    continue
+                cols.append(vc / rms)
+                lams.append(lam_exp)
+                labels.append(f"exp:seg{si}:tau{tau_f:g}")
         if offsets and (not fit_mean or si > 0):
             v = np.zeros(n, dtype=float)
             v[a:b] = 1.0
-            vc = v - float(np.dot(p, v))
+            vc = v - float(np.dot(p, v)) if fit_mean else v
             rms = float(np.sqrt(np.dot(p, vc * vc)))
             if rms < 1e-12:
                 continue
