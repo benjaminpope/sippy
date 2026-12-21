@@ -104,14 +104,35 @@ def load_spoc_cbvs(
 ) -> np.ndarray:
     """Read CBVs from a TESS SPOC ``*-cbv.fits`` file as an ``(n_cad, K)`` basis matrix.
 
-    ``cbv_types`` is one name or a sequence (``"SingleScale"``, ``"MultiScale"``, ``"Spike"``);
-    columns of all matches are stacked in the order given, with up to ``n_components`` vectors
-    taken from each matching extension (all bands for MultiScale). Cadences are matched exactly
-    on ``cadenceno`` when given, else to the nearest CBV ``TIME`` within half a cadence; if
-    ``cadenceno`` matches nothing and ``time_btjd`` is given, vectors are interpolated linearly
-    onto ``time_btjd`` across steps of at most 1.5 cadences. Unmatched or gapped cadences are
-    ``NaN``: drop them (see :func:`valid_cadences`) before building a periodogram. With neither
-    key the native ``(n_cbv, K)`` vectors are returned.
+    Parameters
+    ----------
+    cbv_fits : str, path or astropy.io.fits.HDUList
+        The CBV file.
+    cadenceno : array_like of int, shape (n_cad,), optional
+        Cadence numbers of the light curve; matched exactly.
+    time_btjd : array_like, shape (n_cad,), optional
+        Times of the light curve in days (BTJD). Without ``cadenceno``, matched to the nearest
+        CBV ``TIME`` within half a cadence; if ``cadenceno`` matches nothing, vectors are
+        interpolated linearly onto ``time_btjd`` across steps of at most 1.5 cadences.
+    n_components : int, default 8
+        Vectors taken from each matching extension (from all bands for MultiScale).
+    cbv_types : str or sequence of str, default "SingleScale"
+        ``"SingleScale"``, ``"MultiScale"`` and/or ``"Spike"``; columns of all matches are
+        stacked in the order given.
+
+    Returns
+    -------
+    numpy.ndarray, shape (n_cad, K)
+        The basis. Unmatched or gapped cadences are ``NaN``: drop them (see
+        :func:`valid_cadences`) before building a periodogram. With neither ``cadenceno`` nor
+        ``time_btjd``, the native ``(n_cbv, K)`` vectors.
+
+    Examples
+    --------
+    >>> from sippy.spoc import valid_cadences
+    >>> cbv = sippy.load_spoc_cbvs("tess...-cbv.fits", cadenceno=lc_cadenceno)
+    >>> ok = valid_cadences(cbv, flux)
+    >>> pg = sippy.periodogram(t[ok], flux[ok], err[ok], freqs_cpd, basis=cbv[ok])
     """
     types = [cbv_types] if isinstance(cbv_types, str) else list(cbv_types)
     is_hdul = isinstance(cbv_fits, fits.HDUList)
@@ -120,24 +141,43 @@ def load_spoc_cbvs(
         for ty in types:
             for hdu in _find_cbv_hdus(hdul, ty):
                 native, keys = _read_native(hdu, n_components)
-                if cadenceno is not None and "CADENCENO" in keys:
-                    cad = np.asarray(cadenceno, dtype=np.float64)
-                    matched = np.isin(cad, keys["CADENCENO"][np.isfinite(keys["CADENCENO"])])
-                    if np.any(matched) or time_btjd is None or "TIME" not in keys:
-                        blocks.append(_align_columns(native, keys["CADENCENO"], cad, tol=0.0))
-                    else:
-                        blocks.append(_interp_columns(native, keys["TIME"], np.asarray(time_btjd, dtype=np.float64)))
-                elif time_btjd is not None:
-                    steps = np.diff(np.sort(keys["TIME"][np.isfinite(keys["TIME"])]))
-                    half = 0.5 * float(np.median(steps[steps > 0.0])) if np.any(steps > 0.0) else 0.0
-                    blocks.append(_align_columns(native, keys["TIME"], np.asarray(time_btjd, dtype=np.float64), tol=half))
-                else:
-                    blocks.append(native)
+                blocks.append(_place_on_grid(native, keys, cadenceno, time_btjd))
     return np.vstack(blocks).T
 
 
+def _place_on_grid(native, keys, cadenceno, time_btjd):
+    """Put the (n_vec, n_cbv_cad) vectors of one extension on the caller's cadences, as
+    :func:`load_spoc_cbvs` describes: exact ``cadenceno`` match first, else nearest ``TIME``
+    within half a cadence, else (cadence numbers that match nothing) linear interpolation."""
+    if cadenceno is not None and "CADENCENO" in keys:
+        cad = np.asarray(cadenceno, dtype=np.float64)
+        matched = np.isin(cad, keys["CADENCENO"][np.isfinite(keys["CADENCENO"])])
+        if np.any(matched) or time_btjd is None or "TIME" not in keys:
+            return _align_columns(native, keys["CADENCENO"], cad, tol=0.0)
+        return _interp_columns(native, keys["TIME"], np.asarray(time_btjd, dtype=np.float64))
+    if time_btjd is not None:
+        steps = np.diff(np.sort(keys["TIME"][np.isfinite(keys["TIME"])]))
+        half = 0.5 * float(np.median(steps[steps > 0.0])) if np.any(steps > 0.0) else 0.0
+        return _align_columns(native, keys["TIME"], np.asarray(time_btjd, dtype=np.float64), tol=half)
+    return native
+
+
 def valid_cadences(*arrays: np.ndarray) -> np.ndarray:
-    """Boolean mask of cadences where every array (1-D, or 2-D with cadence on axis 0) is finite."""
+    """Boolean mask of cadences where every array is finite.
+
+    Parameters
+    ----------
+    *arrays : array_like
+        Each 1-D, or N-D with cadence on axis 0 (e.g. a basis), all the same length.
+
+    Returns
+    -------
+    numpy.ndarray of bool, shape (n_cad,)
+
+    Examples
+    --------
+    >>> ok = valid_cadences(cbv, flux, flux_err)
+    """
     ok = None
     for a in arrays:
         a = np.asarray(a)
