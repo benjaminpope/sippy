@@ -75,6 +75,7 @@ oscillation modes, compared with a plain Lomb-Scargle spectrum, is in
 | `load_spoc_cbvs(path, cadenceno=..., time_btjd=...)` | Reads TESS SPOC cotrending basis vectors onto your cadences (`NaN` where they have none). |
 | `K2scStar`, `build_basis_from_k2sc(stars, k, input)` | Builds the basis from per-star k2sc outputs (`input="k2sc_corrected"` by default). `run_k2sc` runs k2sc on one star; k2sc is optional and not installed with sippy. |
 | `ramp_basis(t, sigma, ...)`, `combine_bases(basis, Lambda, ramp)`, `split_segments(t, gap)` | Ramps and step offsets after data gaps, and stacking them onto another basis. |
+| `smooth_basis(t, vectors, window_hours=3.0, gap=0.15)` | Opt-in Savitzky-Golay low-pass filter of basis vectors (e.g. CBVs) within each gap-free segment, so their cadence-to-cadence noise is not injected into the fit. `t` in days. |
 
 The [API reference](docs/api.md) has the full signatures and docstrings, and
 [Method](docs/method.md) has the equations and the tests on real data.
@@ -125,6 +126,36 @@ ensemble/CBV basis via `combine_bases`), never subtracted from the light curve b
 This functionality is exploratory: the preset time constants (`DWARF_TAUS` = 0.1, 0.3, 0.8 and
 2 d; `GIANT_TAUS` = 0.08 and 0.25 d), gap threshold, and ridge strengths (`l2_exp`, `l2_offset`)
 are defaults chosen on a handful of stars and are not tuned for the user's data.
+
+## Smoothing basis vectors
+
+Co-trending vectors carry cadence-to-cadence noise of their own, and when their fitted
+coefficients are large (very bright stars with large slow systematics) that noise enters the fit at
+every frequency. `smooth_basis(t, vectors)` is an opt-in helper that nothing calls by default: it
+applies a Savitzky-Golay low-pass filter (`polyorder=2`, `mode="interp"`, a 3-hour window by
+default) to each column within each gap-free segment found by `split_segments`, with `t` in days;
+segments too short for the window are left unchanged. By default (`standardise=False`) the vectors
+keep their scale, so a `Lambda` fitted for the unsmoothed basis still applies; with
+`standardise=True` each column is rescaled to zero mean and unit standard deviation, and `Lambda`
+must be refitted on the smoothed vectors.
+
+```python
+smooth = sippy.smooth_basis(t, cbv_vectors)     # t in days, cbv_vectors of shape (N, K)
+pg = sippy.periodogram(t, y, sigma, freqs, basis=smooth)
+```
+
+Smoothed vectors keep only variations slower than about 3 hours (half-power near 97 µHz for the
+default window), so they stop injecting their own fast noise, but they also stop removing real fast
+common-mode signal such as pointing jitter. In a test with the eight SPOC co-trending vectors on
+three stars (Pollux sector 20, Procyon sector 7, alpha Cen sector 99; 56 light curves), the joint fit
+recovered injected amplitudes and kept the leverage at 0.995 or above in every science band above
+about 20 µHz with raw or smoothed vectors; below about 20 µHz smoothing lowered the leverage
+(median 0.48 against 0.68 at 2 µHz). The noise in the science band moved either way: median power
+with smoothed vectors over raw was 1.06 for Pollux (60–120 µHz), 1.27 for Procyon (700–1400 µHz),
+and 0.85 and 0.88 for alpha Cen A and B (2000–2800 µHz and near 4100 µHz), although smoothing did
+remove all 25 cases where raw vectors had raised the white-noise level above 1.5 times that of the
+unregressed light curve. That is one basis on three stars, and smoothing is not a recommended
+default: compare raw and smoothed vectors on your own star, in the band you care about.
 
 ## Status and caveats
 

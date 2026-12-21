@@ -70,3 +70,12 @@ are imported from their modules. Importing `sippy` turns on 64-bit floats in JAX
         - K2scBasis
         - ensemble_matrix
         - run_k2sc
+
+## Smoothing basis vectors
+
+::: sippy.smooth
+    options:
+      show_root_heading: false
+      show_root_toc_entry: false
+      members:
+        - smooth_basis

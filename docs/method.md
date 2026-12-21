@@ -75,6 +75,8 @@ only.
 * `choose_k(...)`: the number of vectors $K$ by cross-validation over held-out stars, with the
   one-standard-error rule.
 * `build_basis_from_k2sc(stars, k, input)`: the same from per-star k2sc outputs (next section).
+* `smooth_basis(t, vectors, ...)`: an optional Savitzky-Golay low-pass filter of the basis vectors
+  within each gap-free segment (see [Smoothing basis vectors](index.md#smoothing-basis-vectors) for when it helps and when it hurts).
 
 ## The k2sc inputs
 
