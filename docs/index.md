@@ -59,7 +59,9 @@ print(f"peak at {pg.freq[i]:.2f} c/d, amplitude {pg.amplitude[i]:.0f}, leverage 
 A fuller worked example, with a synthetic TESS-like light curve, slow trends, a ramp and a comb of
 oscillation modes, compared with a plain Lomb-Scargle spectrum, is in
 [docs/example.md](example.md) (the executed notebook is
-[docs/notebooks/example.ipynb](https://github.com/benjaminpope/sippy/blob/main/docs/notebooks/example.ipynb)).
+[docs/notebooks/example.ipynb](https://github.com/benjaminpope/sippy/blob/main/docs/notebooks/example.ipynb)). A second example runs sippy on public TESS
+data of the solar-like oscillator ν Indi and compares it with published mode frequencies and with
+SPOC's own co-trending: [docs/nu_indi.md](nu_indi.md).
 
 ## Main functions
 
@@ -182,7 +184,7 @@ pip install -e '.[docs]'
 zensical serve
 ```
 
-The site is not published yet. `docs/index.md` and `docs/example.md` are generated: edit
+The site is not published yet. `docs/index.md`, `docs/example.md` and `docs/nu_indi.md` are generated: edit
 `README.md` or the notebook, then run `python docs/scripts/sync_docs.py`.
 
 ## Development
