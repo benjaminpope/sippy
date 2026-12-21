@@ -11,6 +11,18 @@ dependencies = ["jax", "numpy", "scipy", "astropy"]
 
 [project.optional-dependencies]
 test = ["pytest"]
+# The documentation site (zensical, configured in mkdocs.yml as for virgil) and
+# what re-executing the worked example in docs/notebooks/ needs.
+docs = [
+  "mkdocs>=1.6,<2",
+  "mkdocs-material>=9.6,<10",
+  "mkdocstrings[python]>=0.30",
+  "zensical>=0.0.62,<0.1",
+  "matplotlib>=3.8",
+  "nbclient>=0.9",
+  "nbformat>=5.9",
+  "ipykernel>=6.25",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/sippy"]

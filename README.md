@@ -1,141 +1,156 @@
-# sippy (placeholder name; FIRST VERSION; local only, no remote)
+# sippy
 
-A periodogram that analytically marginalises over a common-mode systematics basis, for
-photometry of very bright stars (halo photometry) where the light curve cannot be detrended
-safely before the frequency analysis. **The product is the periodogram, not a corrected light
-curve.** The basis comes from quiet, unsaturated stars on the same CCD; there is no smooth dictionary.
+sippy computes the periodogram of a light curve while fitting a basis of systematics at the same
+time as each test sinusoid. At every frequency the sinusoid, a constant and the nuisance terms
+(trends shared with other stars on the CCD, ramps after data gaps) are fitted together, and the
+nuisance terms are marginalised analytically. Nothing is subtracted from the light curve first, so
+a systematics fit cannot remove real signal unless the two are indistinguishable, and sippy reports
+at every frequency how much sensitivity was lost to the basis. **The product is the periodogram,
+not a corrected light curve.**
 
-## Maths
+It was written for halo photometry of very bright TESS stars, whose light curves cannot be safely
+detrended before the frequency analysis.
 
-Data `y` (N,), noise `C = diag(sigma^2)`. Model `y = H(nu) a + A w + n`, with
-`H = [cos 2 pi nu t, sin 2 pi nu t]`, basis `A` (N, K), `w ~ N(0, Lambda)`, `n ~ N(0, C)`.
-With `fit_mean=True` a constant column is always among the nuisance terms, with an infinite-variance
-(flat) prior. `K_cov = C + A Lambda A^T`. Woodbury: `B = Lambda^-1 + A^T C^-1 A` (entries of
-`Lambda^-1` are 0 for flat columns), factored once by Cholesky; per frequency
-`G = H^T K^-1 H` (2x2), `g = H^T K^-1 y`, `a_hat = G^-1 g`, `S = G^-1`,
-`z = a_hat^T G a_hat` (Delta chi^2, 2 dof under a correct null), amplitude `= hypot(a_hat)`.
-Evaluated with jax (x64), vectorised over frequency in chunks.
+**Use it** when you have a light curve with per-cadence uncertainties and a set of nuisance vectors
+on the same cadences (cotrending basis vectors, an ensemble basis from quiet stars, ramps after
+gaps), and you want a spectrum in which those systematics have been accounted for rather than
+removed.
 
-Two limits:
-* `Lambda=None`: flat priors on every column. This is the Angus, Foreman-Mackey & Johnson (2016,
-  arXiv:1505.07105) limit (joint least squares with the basis).
-* finite `Lambda` (diagonal vector, or full matrix): the Gaussian-prior marginalisation of Luger et
-  al. (2017). `lambda_from_coefficients` sets a diagonal Lambda from an ensemble of coefficient
-  vectors by robust scatter. No basis and flat mean gives the floating-mean (generalised) Lomb-Scargle.
+**Do not use it** if you need a detrended light curve, if the noise is strongly correlated and you
+need a noise model for it (only white noise, `sigma` per cadence, is modelled), or for multi-sector
+stitching. It computes spectra, not mode fits.
 
-**Leverage** `eta(nu) = det G / det G0`, where `G0` is the same 2x2 block with only the constant
-marginalised. `0 < eta <= 1`; it is the fraction of the sinusoid's information that survives
-marginalisation at that frequency (1 = no sensitivity cost; near 0 = the basis can absorb a
-sinusoid there, so a non-detection means little). It is reported with every spectrum.
+## Install
 
-Null calibration: `calibrate_null` passes simulated noise (white by default, or a user sampler)
-through the same operator, giving the empirical distribution of `z` (false-alarm levels) and a
-power-density convention `psd_scale` (`N dt / 2`, the white-noise one-sided density). This is a
-convention, **not Parseval**: the operator is not unitary; `noise_amp2()` gives the actual floor.
-`systematics_curve` gives the posterior-mean systematics `A w_hat` at zero signal, for plotting only.
+The repository is private for now. With access to it:
 
-## Basis builder (minimal)
+```bash
+git clone https://github.com/benjaminpope/sippy.git
+cd sippy
+pip install -e .
+```
 
-* `load_spoc_cbvs(path, ...)`: TESS SPOC CBV FITS (SingleScale / MultiScale / Spike) onto a cadence grid.
-* `build_basis(flux, mask, k)`: Huber-weighted EM-PCA with missing cadences on an (n_star, n_cad) matrix.
-* `screen_variables(...)`: iterative screen (Lomb-Scargle peak S/N, excess scatter against the ensemble
-  trend, high-band excess), after removing a few common modes each pass.
-* `choose_k(...)`: K by cross-validation over held-out stars, 1-SE rule.
+It needs Python 3.12 or later, `jax`, `numpy`, `scipy` and `astropy`. Importing `sippy` switches
+JAX to 64-bit floats (`jax_enable_x64`) for the whole session.
 
-* `build_basis_from_k2sc(stars, k, input)`: the same from per-star k2sc outputs (next section).
+## Example
 
-## Default input: the k2sc position-corrected flux
+A sinusoid at 12 cycles per day in two runs of data with a gap between them, with the ramp basis
+for the gap fitted jointly:
 
-`build_basis(flux, mask, k)` takes any (n_star, n_cad) matrix and is unchanged. The documented entry
-point for real data is `build_basis_from_k2sc(stars, k=8, input="k2sc_corrected")`, which takes one
-`K2scStar` per ensemble star (cadence number, time, flux, the k2sc position component `tr_position`,
-the k2sc time-trend component `tr_time`, quality), aligns the stars by cadence number (stars may have
-dropped different cadences), and builds the basis from relative flux. `input` is:
+```python
+import numpy as np
+import sippy
 
-* `"k2sc_corrected"` (**default**): flux minus the position component (its median removed); the time
-  trend is kept.
-* `"k2sc_trend"`: the k2sc time-trend component alone, offered for slow trends.
-* `"raw"`: the SAP flux as given, no k2sc component. SPOC CBVs (`load_spoc_cbvs`) remain an alternative basis.
+t = np.r_[np.arange(1500), 2000 + np.arange(1500)] / 720.0   # days: two runs, one gap
+sigma = np.full(t.size, 100.0)
+y = 300.0 * np.cos(2 * np.pi * 12.0 * t) + np.random.default_rng(0).normal(0.0, sigma)
 
-Why the default: on the one field tested (TESS sector 20, camera 1 CCD 4; 25 held-out stars whose own k2sc
-position correction was applied; 8 vectors), the held-out residual relative to no correction, at
-1 d / 85 muHz / 1000 muHz (lower is better), was
+rb = sippy.ramp_basis(t, sigma, taus=sippy.DWARF_TAUS, fit_mean=True)
+A, lam = sippy.combine_bases(None, None, rb)   # pass (cbv_vectors, None, rb) to add co-trending vectors
+freqs = np.linspace(0.5, 100.0, 2000)          # cycles per day, because t is in days
+pg = sippy.periodogram(t, y, sigma, freqs, basis=A, Lambda=lam, fit_mean=True)
 
-| basis input | 1 d | 85 muHz | 1000 muHz |
-|---|---|---|---|
-| k2sc position-corrected flux | 0.38 | 0.63 | 0.85 |
-| k2sc time trend | 0.31 | 0.97 | 0.99 |
-| raw SAP | 0.48 | 0.73 | 0.86 |
-| SPOC single-scale CBVs | 0.35 | 0.80 | 0.86 |
+i = np.argmax(pg.amplitude)
+print(f"peak at {pg.freq[i]:.2f} c/d, amplitude {pg.amplitude[i]:.0f}, leverage {pg.leverage[i]:.3f}")
+```
 
-The corrected flux is best at 85 and 1000 muHz and third at 1 d, where the time trend and SPOC are
-lower. This is one field and one test: it is the evidence for a default, not a general result. The
-table in the next section is an earlier scoping on the same field with a different target and vector
-counts, where the k2sc bases did not beat raw SAP; the two are not directly comparable.
+A fuller worked example, with a synthetic TESS-like light curve, slow trends, a ramp and a comb of
+oscillation modes, compared with a plain Lomb-Scargle spectrum, is in
+[docs/example.md](docs/example.md) (the executed notebook is
+[docs/notebooks/example.ipynb](docs/notebooks/example.ipynb)).
 
-k2sc is **not a dependency** and is imported lazily by `run_k2sc` only. k2sc v2 (branch `v2-dev`) needs
-about 17 GB and a minute per star, so it cannot run in CI or on a laptop's quick tier; give it TESS
-`POS_CORR1` / `POS_CORR2` as its position inputs `x`, `y` (not per-star centroids). The tests build
-synthetic components and never call k2sc, so **the real k2sc call is untested**.
+## Main functions
 
-Missing data follow the package convention: non-finite cadences (or quality != 0) are missing for that
-star only and get zero weight; `K2scBasis.frac_valid` reports each star's coverage (use `screen_variables`
-or your own cut). A star with no valid cadence at all raises `ValueError`. Grid cadences no star has are NaN
-in `K2scBasis.vectors`, as `load_spoc_cbvs` does for gaps, so `valid_cadences` drops them. `K2scStar.success`
-records k2sc's GP convergence flag; unconverged stars trigger a warning and are kept (`K2scBasis.converged`).
+| Function | What it does |
+|---|---|
+| `periodogram(t, y, sigma, freqs, basis, Lambda, fit_mean)` | The spectrum: amplitude, `z`, fitted coefficients, their covariance and leverage at each frequency (a `Periodogram`). |
+| `calibrate_null(t, sigma, freqs, basis, Lambda, ...)` | Passes simulated noise (white by default, or your own sampler) through the same fit: false-alarm levels for `z` (`fap_level`), the noise floor (`noise_amp2`) and a power-density scale (`psd_scale`). |
+| `systematics_curve(t, y, sigma, basis, Lambda)` | The fitted systematics at zero signal, for plotting only. |
+| `lambda_from_coefficients(coeffs)` | Diagonal prior variances for the basis from the coefficients of an ensemble of stars (robust scatter). |
+| `build_basis(flux, mask, k)` | A basis of `k` common-mode vectors from an `(n_star, n_cad)` matrix of light curves (robust PCA that allows missing cadences). |
+| `choose_k(flux, mask, k_max)` | Chooses `k` by cross-validation over held-out stars. |
+| `fit_coefficients(vectors, y, mask)` | Least-squares coefficients of one light curve on the basis vectors. |
+| `screen_variables(t_days, flux, ...)` | Flags variable or noisy stars in the ensemble before the basis is built. |
+| `load_spoc_cbvs(path, cadenceno=..., time_btjd=...)` | Reads TESS SPOC cotrending basis vectors onto your cadences (`NaN` where they have none). |
+| `K2scStar`, `build_basis_from_k2sc(stars, k, input)` | Builds the basis from per-star k2sc outputs (`input="k2sc_corrected"` by default). `run_k2sc` runs k2sc on one star; k2sc is optional and not installed with sippy. |
+| `ramp_basis(t, sigma, ...)`, `combine_bases(basis, Lambda, ramp)`, `split_segments(t, gap)` | Ramps and step offsets after data gaps, and stacking them onto another basis. |
 
-## Earlier scoping result (TESS Sector 20, camera 1, CCD 4)
+The [API reference](docs/api.md) has the full signatures and docstrings, and
+[Method](docs/method.md) has the equations and the tests on real data.
 
-170 stars of Tmag 8.5-11.5 (138 quiet after screening; 25 held out). Held-out residual scatter
-relative to no correction, at 1 h / 1 d / 85 muHz / 1000 muHz (lower is better):
+## Units and conventions
 
-| basis | 1 h | 1 d | 85 muHz | 1000 muHz |
-|---|---|---|---|---|
-| k2sc time trend (K=8) | 0.29 | 0.19 | 0.72 | 0.92 |
-| k2sc position-corrected flux (K=14) | 0.26 | 0.17 | 0.58 | 1.01 |
-| raw-SAP ensemble (K=15) | 0.24 | 0.15 | 0.35 | 0.77 |
-| SPOC single-scale CBVs (8) | 0.25 | 0.18 | 0.72 | 0.78 |
-| SPOC multi-scale + spike (14) | 0.25 | 0.14 | 0.61 | 0.68 |
-
-The k2sc-derived bases did not beat the raw-SAP or SPOC bases there. Caveats: the test stars' own SAP
-flux was the target, and k2sc was fed the spacecraft pointing proxy POS_CORR rather than per-star
-centroids. Sinusoid leverage was >= 0.97 above 20 muHz for every basis and fell toward 0 below ~1 muHz.
+* **Frequencies are in the inverse of your time unit.** `periodogram` and `calibrate_null` use
+  `freqs` in whatever units `1/t` has. The ramp functions take `t` in **days**, so with a ramp
+  basis `freqs` must be in **cycles per day** (1 c/d = 11.574 µHz). `screen_variables` takes
+  `t_days` in days and its frequency bands in µHz.
+* **`Lambda` is a prior variance**, not a regularisation strength: one entry per basis column,
+  the prior variance of that column's coefficient. `inf` means a flat prior (that column is fitted
+  freely); `Lambda=None` means flat priors on every column. A `(K, K)` covariance is accepted by
+  `periodogram`, but not by `combine_bases`.
+* **`fit_mean` must be the same in `ramp_basis` and `periodogram`.** With `fit_mean=True`
+  (the default in both) `periodogram` fits a constant with a flat prior and `ramp_basis` leaves out
+  the first segment's offset column and centres its columns; with `fit_mean=False` the offsets of
+  every segment carry the mean.
+* **Amplitude and `z` are different things.** `amplitude` is the fitted sinusoid amplitude in the
+  units of `y`. `z` is the improvement in chi-squared from adding the sinusoid, which uses `sigma`:
+  with no signal and correct `sigma` it follows a chi-squared distribution with 2 degrees of freedom
+  at each frequency. Use `calibrate_null` for false-alarm levels rather than that formula, since
+  `sigma` is rarely exactly right and the frequencies of a grid are not independent.
+* **`leverage`** is the fraction of the information about a sinusoid at that frequency that
+  survives fitting the basis: near 1 the spectrum is as sensitive as without the basis; near 0 the
+  basis can absorb a sinusoid there, so neither a peak nor its absence means much.
+* Cadences with non-finite `t`, `y`, `sigma` or basis values raise an error: drop them first
+  (`sippy.spoc.valid_cadences` gives the mask). A test frequency that is exactly in the basis makes
+  the fit singular (leverage 0).
 
 ## Ramps after data gaps
 
 After a downlink or safe-mode gap, space-telescope light curves often jump and relax roughly
 exponentially over about a day. `ramp_basis(t, sigma, ...)` builds a deterministic basis of
 segment-anchored decaying exponentials and per-segment step offsets from timestamps `t` (in days)
-and per-cadence or scalar `sigma`, paired with ridge prior variances `Lambda` scaled to
-`1 / (l2 * sum(1 / sigma**2))`. Because `t` is in days throughout `sippy.ramps`, `freqs` passed to
+and per-cadence or scalar `sigma`. A new segment starts after any gap longer than `gap` (default
+0.15 d); each segment of at least `min_points` cadences gets one exponential for each time constant
+in `taus` no longer than `max_tau_fraction` of the segment's length. The columns come with ridge
+prior variances `Lambda` scaled to `1 / (l2 * sum(1 / sigma**2))` (`l2_exp` for the exponentials,
+`l2_offset` for the offsets). Because `t` is in days throughout `sippy.ramps`, `freqs` passed to
 `sippy.periodogram` must be in **cycles per day** (or converted consistently by the caller). The
 ramp basis is always marginalised jointly inside `sippy.periodogram` (alone or stacked onto an
 ensemble/CBV basis via `combine_bases`), never subtracted from the light curve beforehand.
 
-This functionality is exploratory: the preset time constants (`DWARF_TAUS`, `GIANT_TAUS`), gap
-threshold, and ridge strengths (`l2_exp`, `l2_offset`) are defaults chosen on a handful of stars
-and are not tuned for the user's data.
+This functionality is exploratory: the preset time constants (`DWARF_TAUS` = 0.1, 0.3, 0.8 and
+2 d; `GIANT_TAUS` = 0.08 and 0.25 d), gap threshold, and ridge strengths (`l2_exp`, `l2_offset`)
+are defaults chosen on a handful of stars and are not tuned for the user's data.
 
-```python
-import numpy as np
-import sippy
+## Status and caveats
 
-t = np.r_[np.arange(1500), 2000 + np.arange(1500)] / 720.0   # two runs in days, one gap
-sigma = np.full(t.size, 100.0)
-y = 300.0 * np.cos(2 * np.pi * 12.0 * t) + np.random.default_rng(0).normal(0.0, sigma)
+This is a first version (0.0.1) and it is exploratory: names and defaults may change.
 
-rb = sippy.ramp_basis(t, sigma, taus=sippy.DWARF_TAUS, fit_mean=True)
-A, lam = sippy.combine_bases(None, None, rb)   # pass (cbv_vectors, None, rb) for co-trending vectors
-pg = sippy.periodogram(t, y, sigma, np.linspace(0.5, 100.0, 2000), basis=A, Lambda=lam, fit_mean=True)
+* The defaults were chosen on a handful of stars: the ramp settings above, and the k2sc
+  position-corrected flux as the default basis input, on one TESS field (see
+  [Method](docs/method.md)). Neither is tuned for your data.
+* The noise model is white (`sigma` per cadence); there is no Gaussian-process noise model.
+* No multi-sector stitching.
+* The k2sc call itself (`run_k2sc`) is untested: k2sc needs about 17 GB and a minute per star, so
+  the tests use synthetic k2sc components.
+* `psd_scale` from `calibrate_null` is a convention (`N dt / 2`), not Parseval's theorem: the fit
+  does not preserve power, so use `noise_amp2` for the actual noise floor.
+
+## Documentation
+
+The documentation in [`docs/`](docs/index.md) is built with
+[zensical](https://zensical.org) using `mkdocs.yml`:
+
+```bash
+pip install -e '.[docs]'
+zensical serve
 ```
 
-## Not in this first version
-
-No multi-sector stitching, no GP noise model (white `sigma` only), no entropy cleaning or ARD.
-Cadences with non-finite data or basis values must be dropped by the caller (`valid_cadences`).
-Frequencies equal to a frequency in the basis make `G` singular (leverage 0).
+The site is not published yet. `docs/index.md` and `docs/example.md` are generated: edit
+`README.md` or the notebook, then run `python docs/scripts/sync_docs.py`.
 
 ## Development
 
-`uv venv --python 3.12 .venv && uv pip install -e '.[test]'`, then `pytest -q` (about 10 s, all synthetic).
-CI runs the same on Python 3.12 with CPU-only JAX and no k2sc.
+`uv venv --python 3.12 .venv && uv pip install -e '.[test]'`, then `pytest -q` (about 10 s, all
+synthetic). CI runs the same on Python 3.12 with CPU-only JAX and no k2sc.
