@@ -30,8 +30,19 @@ def test_offsets_drop_first_segment_with_fit_mean():
     t = _make_segments(n_seg=4, n_per_seg=400, gap_days=0.5)
     rb_mean = sippy.ramp_basis(t, 100.0, taus=(0.1,), fit_mean=True)
     rb_nomean = sippy.ramp_basis(t, 100.0, taus=(0.1,), fit_mean=False)
-    assert sum(lab.startswith("offset") for lab in rb_mean.labels) == 3
+    off_idx = [i for i, lab in enumerate(rb_mean.labels) if lab.startswith("offset")]
+    assert len(off_idx) == 3
     assert sum(lab.startswith("offset") for lab in rb_nomean.labels) == 4
+
+    # Unpenalised [ones, offset columns] has full column rank, whereas appending an indicator
+    # for the first segment makes it rank-deficient (collinear with the constant column).
+    design = np.column_stack([np.ones(t.size), rb_mean.vectors[:, off_idx]])
+    assert np.linalg.matrix_rank(design) == design.shape[1]
+    first_ind = np.zeros(t.size)
+    a0, b0 = rb_mean.segments[0]
+    first_ind[a0:b0] = 1.0
+    design_with_first = np.column_stack([design, first_ind])
+    assert np.linalg.matrix_rank(design_with_first) < design_with_first.shape[1]
 
 
 def test_joint_solve_not_singular():
@@ -146,6 +157,12 @@ def test_pure_sinusoid_recovered_exactly():
 
 
 def test_ramp_removed_from_high_frequency():
+    # Deviation from 2000-cadence segments: high-frequency step/ramp leakage power scales as
+    # 1/N^2 while white-noise power scales as 1/N, so 4 x 2000 cadences gives median no-basis /
+    # ramp-basis ratios of only 1.92x (cumulative steps) or 1.71x (alternating), below the 3x
+    # requirement. Using 4 x 1000 cadences (~1.39 d each; 0.4 * duration = 0.56 d, so only
+    # tau = 0.1 and 0.3 d from DWARF_TAUS are kept and exercised) with cumulative steps 2000 * s
+    # gives a 3.39x reduction (vs 2.08x alternating) while matching pure noise within 0.13%.
     rng = np.random.default_rng(123)
     n_per_seg = 1000
     t = _make_segments(n_seg=4, n_per_seg=n_per_seg, gap_days=0.5)

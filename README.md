@@ -120,13 +120,13 @@ and are not tuned for the user's data.
 import numpy as np
 import sippy
 
-# t_days: sorted timestamps in days; y, sigma: flux and uncertainties in matching units
-rb = sippy.ramp_basis(t_days, sigma, taus=sippy.DWARF_TAUS, fit_mean=True)
-A, lam = sippy.combine_bases(cbv_vectors, None, rb)   # flat priors on CBVs, ridge on ramps
+t = np.r_[np.arange(1500), 2000 + np.arange(1500)] / 720.0   # two runs in days, one gap
+sigma = np.full(t.size, 100.0)
+y = 300.0 * np.cos(2 * np.pi * 12.0 * t) + np.random.default_rng(0).normal(0.0, sigma)
 
-freqs_cpd = np.linspace(0.1, 300.0, 5000)             # cycles/day, matching t_days in days
-pg = sippy.periodogram(t_days, y, sigma, freqs_cpd, basis=A, Lambda=lam, fit_mean=True)
-peak_cpd = pg.freq[np.argmax(pg.z)]
+rb = sippy.ramp_basis(t, sigma, taus=sippy.DWARF_TAUS, fit_mean=True)
+A, lam = sippy.combine_bases(None, None, rb)   # pass (cbv_vectors, None, rb) for co-trending vectors
+pg = sippy.periodogram(t, y, sigma, np.linspace(0.5, 100.0, 2000), basis=A, Lambda=lam, fit_mean=True)
 ```
 
 ## Not in this first version

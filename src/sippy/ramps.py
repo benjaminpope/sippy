@@ -83,9 +83,14 @@ def ramp_basis(
     Each segment with at least ``min_points`` cadences receives an exponential ``exp(-(t - t_start)/tau)``
     (evaluated on that segment's slice only, zero elsewhere) for every ``tau`` in ``taus`` satisfying
     ``tau <= max_tau_fraction * duration``, plus an optional indicator column (omitted on the first
-    segment when ``fit_mean=True``, emitted on all segments when ``fit_mean=False``). Surviving
-    columns are standardised to weighted zero mean and weighted unit RMS under weights ``1 / sigma**2``
-    (columns with weighted RMS below ``1e-12`` are dropped) and assigned prior variance
+    segment when ``fit_mean=True``, emitted on all segments when ``fit_mean=False``). The ``fit_mean``
+    passed to :func:`ramp_basis` must equal the ``fit_mean`` passed to :func:`sippy.periodogram`.
+
+    Runs shorter than ``min_points`` cadences are dropped from ``RampBasis.segments``, so their
+    cadences get no columns of their own and ``seg{i}`` labels index the kept segments only; with
+    ``fit_mean=False`` such cadences are modelled at level zero. Surviving columns are standardised
+    to weighted zero mean and weighted unit RMS under weights ``1 / sigma**2`` (columns with
+    weighted RMS below ``1e-12`` are dropped) and assigned prior variance
     ``1 / (l2 * sum(1 / sigma**2))``.
     """
     t_arr = _validate_t(t)
