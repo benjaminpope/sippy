@@ -3,7 +3,7 @@
 
 ν Indi is a bright, metal-poor, evolved star whose oscillations were resolved by TESS in sector 1. Chaplin et al. (2020, *Nature Astronomy* 4, 382; [doi:10.1038/s41550-019-0975-9](https://doi.org/10.1038/s41550-019-0975-9)) list 18 mode frequencies from that sector. This page runs sippy on the public SPOC 2-minute light curve of the same sector, using nothing but the light curve and SPOC's co-trending basis vectors (CBVs), and asks what comes out: the oscillation envelope, the modes, the large frequency separation and a significance threshold.
 
-The previous example used synthetic data. This one downloads real data from MAST, so it needs the network and `astroquery` (`pip install astroquery`), and the notebook is run by hand and committed with its outputs. On a laptop it takes between one and a half and three minutes depending on the load on the machine, most of it the periodograms and the null calibration; the downloads are cached in `.cache/tess`. By the end you should see where sippy's spectrum agrees with a plain Lomb-Scargle spectrum and with SPOC's own co-trended flux, where it does not, and which choices are per-star.
+The previous example used synthetic data. This one downloads real data from MAST, so it needs the network and `astroquery` (`pip install astroquery`), and the notebook is run by hand and committed with its outputs. On a laptop it takes about a minute and a half, most of it the periodograms and the null calibration; the downloads are cached in `.cache/tess`. By the end you should see where sippy's spectrum agrees with a plain Lomb-Scargle spectrum and with SPOC's own co-trended flux, where it does not, and which choices are per-star.
 
 ## Getting the data
 
@@ -26,18 +26,23 @@ CACHE = Path(".cache/tess")                           # local cache of downloads
 CACHE.mkdir(parents=True, exist_ok=True)
 astroquery_log.setLevel("ERROR")                      # silence the archive warnings about filters and cloud access
 
-obs = Observations.query_criteria(target_name=str(TIC), obs_collection="TESS", provenance_name="SPOC",
-                                  sequence_number=SECTOR, t_exptime=[119, 121])
-lc_products = Observations.filter_products(Observations.get_product_list(obs), productSubGroupDescription="LC")
-lc_path = Path(Observations.download_products(lc_products, download_dir=str(CACHE))["Local Path"][0])
+lc_hits = sorted(CACHE.glob(f"**/*-s{SECTOR:04d}-{TIC:016d}-*_lc.fits"))
+if not lc_hits:                                       # only ask MAST if the file is not already cached
+    obs = Observations.query_criteria(target_name=str(TIC), obs_collection="TESS", provenance_name="SPOC",
+                                      sequence_number=SECTOR, t_exptime=[119, 121])
+    lc_products = Observations.filter_products(Observations.get_product_list(obs), productSubGroupDescription="LC")
+    lc_hits = [Path(Observations.download_products(lc_products, download_dir=str(CACHE))["Local Path"][0])]
+lc_path = lc_hits[0]
 camera, ccd = (fits.getheader(lc_path)[key] for key in ("CAMERA", "CCD"))
 
-script_url = f"https://archive.stsci.edu/missions/tess/download_scripts/sector/tesscurl_sector_{SECTOR}_cbv.sh"
-words = urllib.request.urlopen(script_url).read().decode().split()
-cbv_url = next(w for w in words if w.startswith("https://") and f"-s{SECTOR:04d}-{camera}-{ccd}-" in w)
-cbv_path = CACHE / cbv_url.split("/")[-1]
-if not cbv_path.exists():
-    urllib.request.urlretrieve(cbv_url, cbv_path)
+cbv_hits = sorted(CACHE.glob(f"*-s{SECTOR:04d}-{camera}-{ccd}-*_cbv.fits"))
+if not cbv_hits:
+    script_url = f"https://archive.stsci.edu/missions/tess/download_scripts/sector/tesscurl_sector_{SECTOR}_cbv.sh"
+    words = urllib.request.urlopen(script_url).read().decode().split()
+    cbv_url = next(w for w in words if w.startswith("https://") and f"-s{SECTOR:04d}-{camera}-{ccd}-" in w)
+    urllib.request.urlretrieve(cbv_url, CACHE / cbv_url.split("/")[-1])
+    cbv_hits = [CACHE / cbv_url.split("/")[-1]]
+cbv_path = cbv_hits[0]
 print(f"light curve          {lc_path.name}\nco-trending vectors  {cbv_path.name}\nsector {SECTOR}, camera {camera}, CCD {ccd}")
 ```
 
@@ -87,7 +92,8 @@ def ls_psd(t, y, f=freqs):
     return 4.0 * power / t.size * PSD_SCALE           # one-sided power density, ppm^2 per muHz
 
 def smooth(x, width_uhz, step=0.1):
-    return np.convolve(x, np.ones(round(width_uhz / step)) / round(width_uhz / step), mode="same")
+    k = np.ones(round(width_uhz / step) | 1)           # odd width, so the window is centred
+    return np.convolve(x, k, mode="same") / np.convolve(np.ones_like(x), k, mode="same")   # edges normalized, not zero-padded
 
 psd_sap = ls_psd(t, y)
 fig, ax = plt.subplots(figsize=(9, 3.6))
@@ -104,13 +110,13 @@ plt.show()
 
 ## The sippy fit
 
-Now the same light curve through sippy. `load_spoc_cbvs` reads the eight SingleScale CBVs for the kept cadences, and `valid_cadences` checks that none of them is missing. `ramp_basis` adds a mean term, and offsets and exponential ramps with the dwarf-star time constants for each segment. `combine_bases` joins the two into one basis, and `periodogram` fits a sinusoid and that whole basis jointly at every frequency. Nothing is subtracted beforehand and nothing is high-pass filtered.
+Now the same light curve through sippy. `load_spoc_cbvs` reads the eight SingleScale CBVs for the kept cadences, and `valid_cadences` checks that none of them is missing. `ramp_basis` adds exponential ramps with the four dwarf-star time constants for each segment, plus a step offset for the second segment (the first segment's offset would duplicate the mean), which makes nine columns here. The mean itself is fitted by `periodogram`. `combine_bases` joins the two into one basis, and `periodogram` fits a sinusoid and that whole basis jointly at every frequency. Nothing is subtracted beforehand and nothing is high-pass filtered.
 
 SPOC's quoted flux errors are smaller than the real scatter, so we use a constant error equal to the point-to-point scatter of the SAP flux instead. The printout shows both, and that the amplitude spectrum well above the oscillations sits at the level that white noise of that size would give.
 
 ```python
 cbv = sippy.load_spoc_cbvs(cbv_path, cadenceno=cadenceno)          # (n_cadences, 8) SingleScale vectors
-assert valid_cadences(cbv, y).all(), "drop cadences without CBVs from every array, then recompute step 2"
+assert valid_cadences(cbv, y).all(), "some cadences have no CBV values: mask them out in the cleaning cell"
 
 step = np.diff(y)
 sigma = np.full(t.size, 1.4826 * np.median(np.abs(step - np.median(step))) / np.sqrt(2.0))   # ppm
@@ -171,11 +177,12 @@ order = np.round(radial / 25.14).astype(int)                       # radial orde
 dnu_pub, offset = np.polyfit(order, radial, 1)                     # large separation from the published l = 0 modes
 lo, hi = 200.0, 420.0
 rows = np.arange(np.floor(lo / dnu_pub), np.ceil(hi / dnu_pub)) * dnu_pub
-x = np.arange(0.0, dnu_pub, 0.25)
+x = np.arange(0.0, dnu_pub, 0.1)
 image = np.array([np.interp(r0 + x, nu, smooth(psd_sippy, 1.0)) for r0 in rows])
 
 fig, ax = plt.subplots(figsize=(5.5, 5.5))
-ax.pcolormesh(x, rows + dnu_pub / 2, image, cmap="Greys", shading="nearest", norm=PowerNorm(0.5, vmin=0, vmax=250))
+mesh = ax.pcolormesh(x, rows + dnu_pub / 2, image, cmap="Greys", shading="nearest", norm=PowerNorm(0.5, vmin=0, vmax=250))
+fig.colorbar(mesh, ax=ax, label=r"power density [ppm$^2$ / $\mu$Hz], clipped at 250")
 for (degree, marker), colour in zip(((0, "s"), (1, "o"), (2, "^")), ("C1", "C2", "C0")):
     f_deg = np.array([f for l, f, _ in PUB if l == degree])
     ax.plot(f_deg % dnu_pub, (np.floor(f_deg / dnu_pub) + 0.5) * dnu_pub, marker, mfc="none", color=colour, ms=9, label=f"$\\ell$ = {degree}")
@@ -222,51 +229,63 @@ All three spectra put the peak of every one of these modes at the same frequency
 
 ## The envelope and the large separation
 
-Two numbers describe a solar-like oscillation spectrum as a whole: the frequency of maximum power, νmax, and the large separation Δν. For νmax we smooth the sippy power density over two large separations (about 50 µHz) and take the maximum between 100 and 600 µHz. For Δν we fit a line to the sippy peak frequencies of the ℓ = 0 modes among the eight strongest. Using only these modes means that they are all clearly above the noise, but it also means the fit has three points, so no uncertainty is quoted. We compare with the Δν from all five published ℓ = 0 frequencies and with the ground-based value of Carrier, Kjeldsen & Bedding (2007, *A&A* 470, 1059; [doi:10.1051/0004-6361:20066901](https://doi.org/10.1051/0004-6361:20066901)). We do not compare νmax with a published value here.
+Two numbers describe a solar-like oscillation spectrum as a whole: the frequency of maximum power, νmax, and the large separation Δν. For νmax we smooth the sippy power density over two large separations (about 50 µHz) and take the maximum between 100 and 600 µHz. The granulation background rises towards low frequency and pulls that maximum down, so we do it twice: on the power density as it is, and after subtracting a smooth background fitted to the spectrum outside the envelope (50 to 180 µHz and 500 to 2000 µHz). For Δν we fit a line to the sippy peak frequencies of the ℓ = 0 modes among the eight strongest. Using only these modes means that they are all clearly above the noise, but it also means the fit has three points, so no uncertainty is quoted. We compare with the Δν from all five published ℓ = 0 frequencies and with the ground-based value of Carrier et al. (2007, *A&A* 470, 1059; [doi:10.1051/0004-6361:20066901](https://doi.org/10.1051/0004-6361:20066901)). We do not compare νmax with a published value here, so treat the two νmax numbers as a statement about this spectrum and a measure of how much the background matters.
 
 ```python
 def gaussian_smooth(x, fwhm_uhz, step=0.1):
     k = np.arange(-4 * fwhm_uhz, 4 * fwhm_uhz + step, step)
     kern = np.exp(-0.5 * (k / (fwhm_uhz / 2.355)) ** 2)
-    return np.convolve(x, kern / kern.sum(), mode="same")
+    return np.convolve(x, kern, mode="same") / np.convolve(np.ones_like(x), kern, mode="same")
 
-env = gaussian_smooth(psd_sippy, 2.0 * dnu_pub)                    # envelope: smooth over about two large separations
+off = ((nu > 50) & (nu < 180)) | ((nu > 500) & (nu < 2000))        # frequencies away from the envelope
+smooth_psd = smooth(psd_sippy, 5.0)
+coef = np.polyfit(np.log(nu[off]), np.log(smooth_psd[off]), 2)      # smooth background: a quadratic in log-log
+background = np.exp(np.polyval(coef, np.log(nu)))
 sel = (nu > 100) & (nu < 600)
-numax = nu[sel][np.argmax(env[sel])]
+env_total = gaussian_smooth(psd_sippy, 2.0 * dnu_pub)               # envelope: smooth over about two large separations
+env_excess = gaussian_smooth(psd_sippy - background, 2.0 * dnu_pub)
+numax_total, numax = nu[sel][np.argmax(env_total[sel])], nu[sel][np.argmax(env_excess[sel])]
 
 strong0 = np.array([f for l, f, _ in rank if l == 0])               # published l = 0 modes among the eight strongest
 n0 = np.round((strong0 - offset) / dnu_pub).astype(int)      # radial orders on the same numbering as before
 peaks_l0 = np.array([nu[peak_near(psd_sippy, f)] for f in strong0])  # the sippy peak for each
 slope, intercept = np.polyfit(n0, peaks_l0, 1)
-print(f"envelope maximum of the sippy spectrum, smoothed over {2 * dnu_pub:.0f} muHz: {numax:.0f} muHz")
+print(f"maximum of the smoothed power density, smoothed over {2 * dnu_pub:.0f} muHz: {numax_total:.0f} muHz")
+print(f"maximum of the smoothed excess over a fitted background: {numax:.0f} muHz")
 print(f"large separation from the {strong0.size} strongest sippy l = 0 peaks (orders {n0.min()}-{n0.max()}): {slope:.2f} muHz")
 print(f"large separation from all five published l = 0 frequencies: {dnu_pub:.2f} muHz")
-print("Carrier, Kjeldsen & Bedding (2007), ground-based radial velocities: 25.14 +/- 0.09 muHz")
+print("Carrier et al. (2007), ground-based radial velocities: 25.14 +/- 0.09 muHz")
 ```
 
 ```text
-envelope maximum of the sippy spectrum, smoothed over 50 muHz: 342 muHz
+maximum of the smoothed power density, smoothed over 50 muHz: 342 muHz
+maximum of the smoothed excess over a fitted background: 342 muHz
 large separation from the 3 strongest sippy l = 0 peaks (orders 11-14): 25.34 muHz
 large separation from all five published l = 0 frequencies: 25.08 muHz
-Carrier, Kjeldsen & Bedding (2007), ground-based radial velocities: 25.14 +/- 0.09 muHz
+Carrier et al. (2007), ground-based radial velocities: 25.14 +/- 0.09 muHz
 ```
 
 ## How significant are the peaks?
 
-`calibrate_null` simulates white noise with the same sampling and the same basis, and gives the level that the highest peak anywhere in the band exceeds only 1% of the time. The oscillations sit on a background that is far from white (the spectrum rises towards low frequency), so before applying that level we divide the sippy statistic `z` by its running median over 100 µHz, which turns it into a ratio to the local noise. We then count the local maxima above the level in 200 to 500 µHz and ask which of them are published modes.
+`calibrate_null` simulates white noise with the same sampling and the same basis, and gives the level that the highest peak anywhere in the band exceeds only 1% of the time. The oscillations sit on a background that is far from white (the spectrum rises towards low frequency), so we divide the sippy statistic `z` by its running median over 100 µHz, which turns it into a ratio to the local noise. The same operation is applied to each of the 500 simulated noise light curves, and the threshold is the 99th percentile of the highest ratio each one reaches in 200 to 500 µHz. Both are filtered on 150 to 550 µHz, so the running median has no reflected edges. We then count the local maxima above the level and ask which of them are published modes.
 
 ```python
 from scipy.ndimage import median_filter
 from scipy.signal import find_peaks
 
-band = (nu >= 200.0) & (nu <= 500.0)
-z_local = median_filter(pg.z[band], size=round(100.0 / 0.1)) / (2.0 * np.log(2.0))   # local noise level in units of white noise
-z_norm = pg.z[band] / z_local
-cal = sippy.calibrate_null(t, sigma, freqs[band], basis=A, Lambda=Lambda, n_sim=200, seed=1)
-z_min = cal.fap_level(0.01, max_over_freq=True)
+pad = (nu >= 150.0) & (nu <= 550.0)                                  # work on a wider band so the filter has no reflected edges
+band = (nu[pad] >= 200.0) & (nu[pad] <= 500.0)
+win = round(100.0 / 0.1)
+def studentize(z):                                                    # ratio to the local noise level, along the last axis
+    size = (win,) if z.ndim == 1 else (1, win)
+    return z / (median_filter(z, size=size, mode="nearest") / (2.0 * np.log(2.0)))
+
+z_norm = studentize(pg.z[pad])[band]
+cal = sippy.calibrate_null(t, sigma, freqs[pad], basis=A, Lambda=Lambda, n_sim=500, seed=0)
+z_min = float(np.quantile(studentize(cal.z)[:, band].max(axis=1), 0.99))   # the same operator applied to every noise draw
 
 pk = find_peaks(z_norm, height=z_min)[0]
-nu_pk, z_pk = nu[band][pk], z_norm[pk]
+nu_pk, z_pk = nu[pad][band][pk], z_norm[pk]
 found = [(l, f, err) for l, f, err in PUB if np.min(np.abs(nu_pk - f)) <= 0.5]
 missed = [f for l, f, err in PUB if np.min(np.abs(nu_pk - f)) > 0.5]
 extra = [f for f in nu_pk if np.min([abs(f - g) for _, g, _ in PUB]) > 0.5]
@@ -276,7 +295,7 @@ print(f"{len(extra)} other peaks above the level, at (muHz): " + ", ".join(f"{f:
 ```
 
 ```text
-family-wise 1% level: z/background > 24.7; 9 local maxima above it in 200-500 muHz
+family-wise 1% level: z/background > 24.9; 9 local maxima above it in 200-500 muHz
 9 of the 18 published modes have one within 0.5 muHz; not found: [234.6, 238.52, 262.93, 284.62, 295.81, 315.44, 323.41, 353.98, 373.91]
 0 other peaks above the level, at (muHz):
 ```
@@ -332,7 +351,7 @@ sippy, smoothed CBVs                       9.20            3.19
 
 ## Summary
 
-On sector 1 of ν Indi, sippy recovers the oscillation envelope, with a maximum near 342 µHz, and the same mode frequencies as a plain Lomb-Scargle spectrum and as SPOC's co-trended flux, all within the published uncertainties for the eight strongest modes. The échelle diagram shows the ℓ = 0 and ℓ = 2 ridges in the strongest orders; the ℓ = 1 modes do not line up, which is expected for a star whose dipole modes are mixed. Δν from the three strongest sippy ℓ = 0 peaks is 25.34 µHz, from all five published ℓ = 0 frequencies it is 25.08 µHz, and Carrier et al. give 25.14 ± 0.09 µHz: Δν is not constant across the envelope, so these differ by more than a fit error would suggest.
+On sector 1 of ν Indi, sippy recovers the oscillation envelope, with a maximum near 342 µHz (with or without a fitted background subtracted first), and the same mode frequencies as a plain Lomb-Scargle spectrum and as SPOC's co-trended flux, all within the published uncertainties for the eight strongest modes. The échelle diagram shows the ℓ = 0 and ℓ = 2 ridges in the strongest orders; the ℓ = 1 modes do not line up, which is expected for a star whose dipole modes are mixed. Δν from the three strongest sippy ℓ = 0 peaks is 25.34 µHz, from all five published ℓ = 0 frequencies it is 25.08 µHz, and Carrier et al. give 25.14 ± 0.09 µHz: Δν is not constant across the envelope, so these differ by more than a fit error would suggest.
 
 On noise, the joint fit with the raw CBVs and ramps and SPOC's own co-trended flux agree in the mode band (7.80 and 7.76 ppm²/µHz, against 12.20 for the SAP flux alone). Above the modes SPOC's flux is quieter (1.98 against 2.35), so on this star sippy matches SPOC's co-trending and does not beat it. Smoothing the CBVs made both bands noisier (9.20 and 3.19), so for ν Indi the raw vectors are the better choice. That is a per-star measurement, not a default: for another star, repeat the last cell and let it decide.
 
