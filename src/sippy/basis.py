@@ -1,7 +1,19 @@
-"""Minimal common-mode basis builder: robust EM-PCA, variable-star screen, choice of K.
+"""Common-mode basis from an ensemble of stars: robust EM-PCA, variable-star screen, choice of K.
 
-The caller supplies an (n_star, n_cad) matrix of normalised light curves (NaN or ``mask=False``
-for missing cadences). See the README for the three input options scoped on real data.
+Input everywhere is an ``(n_star, n_cad)`` matrix ``flux`` of normalised light curves of quiet
+comparison stars on one cadence grid, with NaN (or ``mask=False``) marking missing cadences.
+Times are in **days**; the screen's frequency bands are in **micro-Hz**.
+
+The model for star i is ``flux[i] ~ scales[i] * coefficients[i] @ vectors.T`` (plus noise), with
+``vectors`` (n_cad, K) orthonormal: the K common modes. Typical use::
+
+    screen = sippy.screen_variables(t_days, flux)          # drop variable / noisy stars
+    quiet = flux[screen.survivors]
+    k = sippy.choose_k(quiet).k                            # how many modes
+    basis = sippy.build_basis(quiet, k=k)
+    lam = sippy.lambda_from_coefficients(basis.physical_coefficients)
+    pg = sippy.periodogram(t_days, y, sigma, freqs_cpd, basis=basis.vectors, Lambda=lam)
+
 Ported and tidied from the scoping scripts (cbvlib.py, s4_screen.py, s5_basis.py).
 """
 from __future__ import annotations
@@ -10,27 +22,24 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from ._util import as_basis, robust_sigma as _rsigma, short_repr
+
 __all__ = ["Basis", "ScreenResult", "ChooseKResult", "build_basis", "fit_coefficients",
            "screen_variables", "choose_k"]
 
-UHZ_PER_CPD = 1e6 / 86400.0
-
-
-def _rsigma(x) -> float:
-    x = np.asarray(x, float)
-    x = x[np.isfinite(x)]
-    return float(1.4826 * np.median(np.abs(x - np.median(x)))) if x.size else np.nan
+UHZ_PER_CPD = 1e6 / 86400.0   # micro-Hz per cycle/day: f_uhz = f_cpd * UHZ_PER_CPD
 
 
 def _prep(flux, mask):
+    """Copy of ``flux`` (n_star, n_cad) with NaN at missing cadences, and the boolean ``ok`` mask."""
     x = np.array(flux, dtype=float, copy=True)
     if x.ndim != 2:
-        raise ValueError("flux must be (n_star, n_cad)")
+        raise ValueError(f"flux must be (n_star, n_cad), one row per star, got shape {x.shape}")
     ok = np.isfinite(x)
     if mask is not None:
         mask = np.asarray(mask, bool)
         if mask.shape != x.shape:
-            raise ValueError("mask must have the same shape as flux")
+            raise ValueError(f"mask must have the same shape as flux {x.shape}, got {mask.shape}")
         ok &= mask
     x[~ok] = np.nan
     return x, ok
@@ -38,11 +47,17 @@ def _prep(flux, mask):
 
 @dataclass
 class Basis:
-    """``flux[i] ~ scales[i] * coefficients[i] @ vectors.T``; ``vectors`` has orthonormal columns."""
-    vectors: np.ndarray            # (n_cad, K)
+    """Result of :func:`build_basis`: ``flux[i] ~ scales[i] * coefficients[i] @ vectors.T``.
+
+    Pass ``vectors`` as ``basis`` to :func:`sippy.periodogram` (on the same cadences) and
+    ``physical_coefficients`` to :func:`sippy.lambda_from_coefficients` for its ``Lambda``.
+    """
+    vectors: np.ndarray            # (n_cad, K) orthonormal columns, the common modes
     singular_values: np.ndarray    # (K,)
     coefficients: np.ndarray       # (n_star, K), in units of each star's robust scale
-    scales: np.ndarray             # (n_star,)
+    scales: np.ndarray             # (n_star,) robust scatter of each star, in flux units
+
+    __repr__ = short_repr
 
     @property
     def physical_coefficients(self) -> np.ndarray:
@@ -52,36 +67,63 @@ class Basis:
 
 
 def build_basis(flux, mask=None, k=8, n_iter=15, delta=1.345) -> Basis:
-    """Huber-weighted EM-PCA with missing cadences (Bailey 2012 style).
+    """Common-mode basis vectors from an ensemble of light curves (robust EM-PCA).
 
-    Rows are normalised by their robust scatter; weights are 1 inside ``delta`` robust sigmas of
-    the current model and ``delta/|z|`` outside; masked cadences have weight 0.
+    Parameters
+    ----------
+    flux : (n_star, n_cad) light curves on one cadence grid; NaN marks missing cadences.
+    mask : optional (n_star, n_cad) bool, False for cadences to ignore (as well as NaN).
+    k : number of vectors. Capped at ``min(n_star, n_cad)``.
+    n_iter : EM iterations.
+    delta : Huber threshold in robust sigmas; points further from the model are down-weighted
+        by ``delta / |residual|``, so a few variable stars or outliers cannot dominate.
+
+    Returns
+    -------
+    :class:`Basis` with ``vectors`` (n_cad, K), ``coefficients`` (n_star, K) and ``scales``.
+
+    Each star is first divided by its robust scatter, so bright and faint stars count equally.
+    Missing cadences get zero weight (Bailey 2012 style EM-PCA). The sign of each vector is
+    fixed so that it sums to a positive number, which makes runs reproducible.
+
+    Example
+    -------
+    >>> basis = sippy.build_basis(flux[screen.survivors], k=6)
     """
     x, obs = _prep(flux, mask)
     m, nt = x.shape
+    if not k >= 1:
+        raise ValueError(f"k must be at least 1, got {k}")
+    empty = np.flatnonzero(~obs.any(axis=1))
+    if empty.size:
+        raise ValueError(f"stars (rows) {empty.tolist()} have no valid cadence; remove them")
     k = int(min(k, m, nt))
-    scales = np.array([max(_rsigma(x[i]), 1e-12) if obs[i].any() else 1.0 for i in range(m)])
-    xn = np.where(obs, x, 0.0) / scales[:, None]
-    wb = obs.astype(float)
-    _, _, vt0 = np.linalg.svd(wb * xn, full_matrices=False)
-    v = vt0[:k].T.copy()
-    w = wb.copy()
+    scales = np.array([max(_rsigma(x[i]), 1e-12) for i in range(m)])   # robust scatter
+    xn = np.where(obs, x, 0.0) / scales[:, None]       # normalised flux, 0 where missing
+    w_obs = obs.astype(float)                          # 1 where observed, 0 where missing
+    _, _, vt0 = np.linalg.svd(w_obs * xn, full_matrices=False)
+    v = vt0[:k].T.copy()                               # (n_cad, k) current vectors
+    w = w_obs.copy()                                   # (n_star, n_cad) current weights
     eye = np.eye(k)
     s = np.zeros(k)
-    a = np.zeros((m, k))
+    a = np.zeros((m, k))                               # (n_star, k) current coefficients
     for _ in range(int(n_iter)):
+        # E step: each star's coefficients by weighted least squares, (V^T W_i V) a_i = V^T W_i x_i
         vtv = (w @ (v[:, :, None] * v[:, None, :]).reshape(nt, -1)).reshape(m, k, k)
         a = np.linalg.solve(vtv + 1e-8 * eye, ((w * xn) @ v)[..., None])[..., 0]
+        # M step: each cadence's vector entries, (A^T W_t A) v_t = A^T W_t x_t
         ata = (w.T @ (a[:, :, None] * a[:, None, :]).reshape(m, -1)).reshape(nt, k, k)
         vn = np.linalg.solve(ata + 1e-6 * eye, ((w * xn).T @ a)[..., None])[..., 0]
         vn[w.sum(0) == 0] = 0.0
+        # re-orthonormalise the vectors
         u, s_, vt = np.linalg.svd(a @ vn.T, full_matrices=False)
         v, s = vt[:k].T, s_[:k]
         a = u[:, :k] * s
+        # Huber weights from the residuals in units of each star's robust scatter
         r = xn - a @ v.T
         sig = np.array([max(_rsigma(np.where(obs[i], r[i], np.nan)), 1e-3) for i in range(m)])
         z = np.abs(r) / sig[:, None]
-        w = wb * np.where(z <= delta, 1.0, delta / np.maximum(z, 1e-12))
+        w = w_obs * np.where(z <= delta, 1.0, delta / np.maximum(z, 1e-12))
     for j in range(k):
         if v[:, j].sum() < 0:
             v[:, j] *= -1
@@ -90,13 +132,30 @@ def build_basis(flux, mask=None, k=8, n_iter=15, delta=1.345) -> Basis:
 
 
 def fit_coefficients(vectors, y, mask=None, fit_const=True) -> np.ndarray:
-    """Least-squares coefficients (K,) of ``y`` on ``vectors`` (n_cad, K) over good cadences; a
-    constant is fitted jointly (``fit_const``) and discarded."""
-    vectors = np.asarray(vectors, float)
+    """Least-squares coefficients (K,) of one light curve ``y`` on basis ``vectors``.
+
+    ``vectors`` is (n_cad, K) (e.g. ``Basis.vectors``; an (n_cad,) array is one vector), ``y``
+    is (n_cad,) and ``mask`` an optional (n_cad,) bool, False for cadences to ignore; NaN in
+    ``y`` is ignored too. With ``fit_const`` (the equivalent of ``fit_mean`` elsewhere) a
+    constant is fitted jointly and not returned. The result is in the units of ``y``.
+
+    Example
+    -------
+    >>> coeffs = np.array([sippy.fit_coefficients(basis.vectors, f) for f in other_stars])
+    """
     y = np.asarray(y, float)
+    if y.ndim != 1:
+        raise ValueError(f"y must be one light curve (n_cad,), got shape {y.shape}")
+    vectors = as_basis(vectors, y.size, name="vectors")
     ok = np.isfinite(y)
     if mask is not None:
-        ok &= np.asarray(mask, bool)
+        mask = np.asarray(mask, bool)
+        if mask.shape != y.shape:
+            raise ValueError(f"mask must have the same shape as y {y.shape}, got {mask.shape}")
+        ok &= mask
+    n_par = vectors.shape[1] + bool(fit_const)
+    if ok.sum() < n_par:
+        raise ValueError(f"only {ok.sum()} good cadences for {n_par} parameters")
     h = vectors[ok]
     if fit_const:
         h = np.column_stack([h, np.ones(ok.sum())])
@@ -106,12 +165,12 @@ def fit_coefficients(vectors, y, mask=None, fit_const=True) -> np.ndarray:
 
 # ----------------------------------------------------------------------------- screening
 def _sigma_pp(r) -> float:
-    d = np.diff(r)
-    d = d[np.isfinite(d)]
-    return float(1.4826 * np.median(np.abs(d - np.median(d))) / np.sqrt(2)) if d.size else np.nan
+    """Point-to-point scatter: robust sigma of first differences, divided by sqrt(2)."""
+    return _rsigma(np.diff(r)) / np.sqrt(2)
 
 
 def _amp_spectrum(t_s, y, f_hz):
+    """Lomb-Scargle amplitude spectrum (units of y) of the finite cadences; t in s, f in Hz."""
     from astropy.timeseries import LombScargle
     ok = np.isfinite(y)
     yy = y[ok] - np.mean(y[ok])
@@ -120,8 +179,10 @@ def _amp_spectrum(t_s, y, f_hz):
 
 
 def _star_stats(t_days, r, f_uhz, hf_band, ref_band):
+    """Screening statistics of one star's residual light curve ``r``."""
     spp = _sigma_pp(r)
     a = _amp_spectrum(t_days * 86400.0, r, f_uhz * 1e-6)
+    # local noise floor: median amplitude in bins ~14% wide in frequency (at least 15 grid steps)
     df = f_uhz[1] - f_uhz[0]
     edges = [f_uhz[0]]
     while edges[-1] < f_uhz[-1]:
@@ -144,93 +205,153 @@ def _star_stats(t_days, r, f_uhz, hf_band, ref_band):
 
 @dataclass
 class ScreenResult:
-    flagged: np.ndarray            # (n_star,) bool
-    reasons: list                  # list of str, '' for survivors
+    """Result of :func:`screen_variables`. Use ``flux[result.survivors]`` for the quiet stars.
+
+    ``stats`` holds one (n_star,) array per statistic: ``sigma_pp`` (point-to-point scatter),
+    ``ls_snr`` and ``ls_freq_uhz`` (highest Lomb-Scargle peak), ``hf_excess`` (band power
+    ratio, NaN when not computed), ``logscatter_resid`` (log10 scatter above the ensemble trend)
+    and ``frac_valid``. ``thresholds`` are those of the last pass; ``history`` has one entry
+    per pass.
+    """
+    flagged: np.ndarray            # (n_star,) bool, True = rejected
+    reasons: list                  # (n_star,) str: why each star was flagged, '' for survivors
     stats: dict = field(default_factory=dict)
     thresholds: dict = field(default_factory=dict)
     history: list = field(default_factory=list)
     n_iter: int = 0
 
+    __repr__ = short_repr
+
     @property
     def survivors(self) -> np.ndarray:
+        """(n_star,) bool, True for the stars that passed."""
         return ~self.flagged
+
+
+def _frequency_grid_uhz(t_days, fmax_uhz, oversample):
+    """Oversampled frequency grid (micro-Hz) from 1/span up to ``fmax_uhz`` or 0.98 Nyquist."""
+    dt = np.median(np.diff(np.sort(t_days)))
+    nyq = 0.5 / (dt * 86400.0) * 1e6
+    fmax = min(fmax_uhz, 0.98 * nyq)
+    span = (t_days.max() - t_days.min()) * 86400.0
+    return np.arange(1e6 / span, fmax, 1e6 / (oversample * span)), fmax
+
+
+def _common_mode_residuals(x, ok, surv, n_modes):
+    """Each star minus its fit to ``n_modes`` common modes built from the survivors only."""
+    b = build_basis(x[surv], ok[surv], k=n_modes)
+    res = np.full_like(x, np.nan)
+    for i in range(x.shape[0]):
+        c = np.zeros(n_modes)
+        if ok[i].sum() > n_modes + 1:
+            c = fit_coefficients(b.vectors, x[i], ok[i])
+        res[i] = x[i] - b.vectors @ c
+    return res
+
+
+def _log_scatter_residual(lsp, tmag, surv):
+    """log10 scatter minus the ensemble trend: a quadratic in ``tmag`` if given, else the
+    median; both refitted five times with 3-sigma clipping."""
+    if tmag is not None:
+        tm = np.asarray(tmag, float)
+        c = np.polyfit(tm, lsp, 2)
+        for _ in range(5):
+            rr = lsp - np.polyval(c, tm)
+            good = np.abs(rr) < 3 * _rsigma(rr)
+            c = np.polyfit(tm[good], lsp[good], 2)
+        return lsp - np.polyval(c, tm)
+    resid = lsp - np.median(lsp[surv])
+    for _ in range(5):
+        good = np.abs(resid) < 3 * _rsigma(resid)
+        resid = lsp - np.median(lsp[good])
+    return resid
+
+
+def _flag_reasons(stat, thr, frac_valid, min_valid, use_hf) -> list:
+    """One string per star listing every test it failed ('' if none)."""
+    resid = stat["logscatter_resid"]
+    reasons = []
+    for i in range(len(resid)):
+        rs = []
+        if stat["ls_snr"][i] > thr["ls_snr"]:
+            rs.append(f"LS_peak(S/N={stat['ls_snr'][i]:.1f}@{stat['ls_freq_uhz'][i]:.1f}uHz)")
+        if resid[i] > thr["scatter"]:
+            rs.append(f"scatter(+{resid[i]:.2f}dex)")
+        if use_hf and stat["hf_excess"][i] > thr["hf_excess"]:
+            rs.append(f"HF_band_excess({stat['hf_excess'][i]:.1f})")
+        if frac_valid[i] < min_valid:
+            rs.append("low_valid")
+        reasons.append(";".join(rs))
+    return reasons
 
 
 def screen_variables(t_days, flux, mask=None, n_modes=3, max_iter=8, tmag=None, ls_snr=6.0,
                      scatter_sigma=5.0, hf_min=1.5, hf_band_uhz=(100.0, 1000.0),
                      ref_band_uhz=(2500.0, 4100.0), fmax_uhz=4160.0, min_valid=0.7,
                      oversample=3) -> ScreenResult:
-    """Iteratively remove stars that are variable or noisy, after removing ``n_modes`` common modes
-    (rebuilt each pass from the current survivors, so flagged stars cannot contaminate them).
+    """Flag variable or noisy stars in an ensemble, so the basis is built from quiet ones.
 
-    Flags: ``LS_peak`` (Lomb-Scargle peak S/N above ``ls_snr`` against a running-median local floor),
-    ``scatter`` (point-to-point scatter more than ``scatter_sigma`` robust sigmas above the ensemble
-    trend, vs ``tmag`` as a quadratic if given, else a constant; high side only), ``HF_band_excess``
-    (power in ``hf_band_uhz`` over ``ref_band_uhz``, above max(``hf_min``, survivors' median + 3
-    sigma in log); skipped when the bands lie above the Nyquist frequency) and ``low_valid``.
-    ``t_days`` in days; bands in micro-Hz. Residuals are cleaned of the common modes only.
+    Parameters
+    ----------
+    t_days : (n_cad,) times in **days**.
+    flux : (n_star, n_cad) light curves; NaN (or ``mask=False``) marks missing cadences.
+    n_modes : common modes removed before the tests (rebuilt every pass from the current
+        survivors, so flagged stars cannot contaminate them).
+    max_iter : maximum number of passes; stops early when the survivors stop changing.
+    tmag : optional (n_star,) TESS magnitudes; the scatter test then compares each star with a
+        quadratic trend in magnitude instead of with the ensemble median.
+    ls_snr, scatter_sigma, hf_min, min_valid : test thresholds (below).
+    hf_band_uhz, ref_band_uhz, fmax_uhz : frequency bands in **micro-Hz**.
+    oversample : oversampling of the Lomb-Scargle grid.
+
+    A star is flagged, with the reason recorded, for any of:
+
+    * ``LS_peak``: highest Lomb-Scargle peak above ``ls_snr`` times the local median amplitude;
+    * ``scatter``: point-to-point scatter more than ``scatter_sigma`` robust sigmas above the
+      ensemble trend (high side only);
+    * ``HF_band_excess``: power in ``hf_band_uhz`` over power in ``ref_band_uhz`` above
+      max(``hf_min``, survivors' median + 3 sigma in log); skipped when the bands lie above the
+      Nyquist frequency, or when either band is None;
+    * ``low_valid``: fewer than ``min_valid`` of the cadences present.
+
+    Example
+    -------
+    >>> screen = sippy.screen_variables(t_days, flux, tmag=tmag)
+    >>> print(sum(screen.flagged), "flagged;", [r for r in screen.reasons if r][:5])
     """
     t = np.asarray(t_days, float)
     x, ok = _prep(flux, mask)
     m, nt = x.shape
     if t.shape != (nt,):
-        raise ValueError("t_days must have length n_cad")
-    dt = np.median(np.diff(np.sort(t)))
-    nyq = 0.5 / (dt * 86400.0) * 1e6
-    fmax = min(fmax_uhz, 0.98 * nyq)
-    span = (t.max() - t.min()) * 86400.0
-    f_uhz = np.arange(1e6 / span, fmax, 1e6 / (oversample * span))
-    hf_band = ref_band = None
-    if hf_band_uhz is not None and ref_band_uhz is not None and max(hf_band_uhz[1], ref_band_uhz[1]) <= fmax:
-        hf_band, ref_band = hf_band_uhz, ref_band_uhz
+        raise ValueError(f"t_days must have length n_cad = {nt} (one time per column of flux), "
+                         f"got shape {t.shape}")
+    if not np.all(np.isfinite(t)):
+        raise ValueError("t_days must be finite")
+    if tmag is not None and np.shape(tmag) != (m,):
+        raise ValueError(f"tmag must have one value per star (shape ({m},)), got shape {np.shape(tmag)}")
+    if not (n_modes >= 1 and max_iter >= 1):
+        raise ValueError("n_modes and max_iter must be at least 1")
+    f_uhz, fmax = _frequency_grid_uhz(t, fmax_uhz, oversample)
+    use_hf = (hf_band_uhz is not None and ref_band_uhz is not None
+              and max(hf_band_uhz[1], ref_band_uhz[1]) <= fmax)
+    hf_band, ref_band = (hf_band_uhz, ref_band_uhz) if use_hf else (None, None)
     frac_valid = ok.mean(axis=1)
     surv = np.ones(m, bool)
-    hist, rows, reasons, thr = [], [], [""] * m, {}
+    hist = []
     for it in range(int(max_iter)):
-        b = build_basis(x[surv], ok[surv], k=n_modes)
-        res = np.full_like(x, np.nan)
-        for i in range(m):
-            c = np.zeros(n_modes)
-            if ok[i].sum() > n_modes + 1:
-                c = fit_coefficients(b.vectors, x[i], ok[i])
-            res[i] = x[i] - b.vectors @ c
+        res = _common_mode_residuals(x, ok, surv, n_modes)
         rows = [_star_stats(t, res[i], f_uhz, hf_band, ref_band) for i in range(m)]
         stat = {k_: np.array([r[k_] for r in rows]) for k_ in rows[0]}
         lsp = np.log10(np.maximum(stat["sigma_pp"], 1e-300))
-        if tmag is not None:
-            tm = np.asarray(tmag, float)
-            c = np.polyfit(tm, lsp, 2)
-            for _ in range(5):
-                rr = lsp - np.polyval(c, tm)
-                good = np.abs(rr) < 3 * _rsigma(rr)
-                c = np.polyfit(tm[good], lsp[good], 2)
-            resid = lsp - np.polyval(c, tm)
-        else:
-            resid = lsp - np.median(lsp[surv])
-            for _ in range(5):
-                good = np.abs(resid) < 3 * _rsigma(resid)
-                resid = lsp - np.median(lsp[good])
-        stat["logscatter_resid"] = resid
+        stat["logscatter_resid"] = resid = _log_scatter_residual(lsp, tmag, surv)
         thr = dict(ls_snr=ls_snr, scatter=scatter_sigma * _rsigma(resid))
-        if hf_band is not None:
+        if use_hf:
             v = np.log10(np.maximum(stat["hf_excess"], 1e-12))[surv]
             iqr = (np.percentile(v, 75) - np.percentile(v, 25)) / 1.349
             thr["hf_excess"] = max(hf_min, 10 ** (np.median(v) + 3 * iqr))
-        new_reasons = []
-        for i in range(m):
-            rs = []
-            if stat["ls_snr"][i] > ls_snr:
-                rs.append(f"LS_peak(S/N={stat['ls_snr'][i]:.1f}@{stat['ls_freq_uhz'][i]:.1f}uHz)")
-            if resid[i] > thr["scatter"]:
-                rs.append(f"scatter(+{resid[i]:.2f}dex)")
-            if hf_band is not None and stat["hf_excess"][i] > thr["hf_excess"]:
-                rs.append(f"HF_band_excess({stat['hf_excess'][i]:.1f})")
-            if frac_valid[i] < min_valid:
-                rs.append("low_valid")
-            new_reasons.append(";".join(rs))
-        new_surv = np.array([r == "" for r in new_reasons])
+        reasons = _flag_reasons(stat, thr, frac_valid, min_valid, use_hf)
+        new_surv = np.array([r == "" for r in reasons])
         hist.append(dict(iter=it, n_surv=int(new_surv.sum()), thr=dict(thr)))
-        reasons = new_reasons
         done = bool((new_surv == surv).all())
         surv = new_surv
         if done or surv.sum() < max(n_modes + 2, 3):
@@ -242,76 +363,110 @@ def screen_variables(t_days, flux, mask=None, n_modes=3, max_iter=8, tmag=None, 
 # ----------------------------------------------------------------------------- choice of K
 @dataclass
 class ChooseKResult:
-    k: int                    # 1-SE choice
-    k_best: int               # argmin of the mean
-    ks: np.ndarray
-    rel_mse: np.ndarray       # mean over held-out stars, relative to K=0
-    se: np.ndarray
-    per_star: np.ndarray      # (n_star, n_K)
+    """Result of :func:`choose_k`. Use ``k``; plot ``rel_mse`` +/- ``se`` against ``ks`` to see why."""
+    k: int                    # chosen K: the smallest within one standard error of the best
+    k_best: int               # K with the lowest mean held-out error
+    ks: np.ndarray            # (n_K,) K values tried, 0..k_max
+    rel_mse: np.ndarray       # (n_K,) mean held-out error relative to K=0
+    se: np.ndarray            # (n_K,) its standard error
+    per_star: np.ndarray      # (n_star_used, n_K) each held-out star's relative error
+
+    __repr__ = short_repr
 
 
 def _ridge(h, y, sig, ok, lam):
+    """Ridge fit of y on [h, 1] over cadences ``ok``: prior variances ``lam``, free constant."""
     hh = np.column_stack([h[ok], np.ones(ok.sum())])
     prior = np.r_[1.0 / lam, 1e-12]
     return np.linalg.solve(hh.T @ hh / sig**2 + np.diag(prior), hh.T @ y[ok] / sig**2)
 
 
+def _binned_mse(r, nbin):
+    """Mean square of ``nbin``-cadence bin means of ``r`` (NaN = not tested), over bins at least
+    70% filled."""
+    n = (r.size // nbin) * nbin
+    rr = r[:n].reshape(-1, nbin)
+    fin = np.isfinite(rr)
+    cnt = fin.sum(1)
+    means = (np.where(fin, rr, 0.0).sum(1) / np.maximum(cnt, 1))[cnt >= 0.7 * nbin]
+    return np.mean(means**2)
+
+
+def _held_out_errors(y, ok, sig, half, vectors, lam, ks, k_max, nbin):
+    """Test error of one held-out star for each K in ``ks``, fitting on one ``half`` of the
+    cadence blocks and testing on the other, both ways round; None if it has too few cadences.
+    ``nbin`` 1 means unbinned."""
+    nt = y.size
+    err = np.zeros(len(ks))
+    for ph in (0, 1):
+        trn, tst = ok & (half == ph), ok & (half != ph)
+        if trn.sum() <= k_max + 2 or tst.sum() == 0:
+            return None
+        for a, kk in enumerate(ks):
+            if kk == 0:
+                pred = np.full(nt, y[trn].mean())
+            else:
+                th = _ridge(vectors[:, :kk], y, sig, trn, lam[:kk])
+                pred = vectors[:, :kk] @ th[:kk] + th[kk]
+            r = np.where(tst, y - pred, np.nan)
+            err[a] += np.nanmean(r**2) if nbin == 1 else _binned_mse(r, nbin)
+    return err
+
+
 def choose_k(flux, mask=None, k_max=15, n_folds=5, block=None, nbin=None, n_iter=10, seed=0,
              native=False) -> ChooseKResult:
-    """Choose K by cross-validation over held-out stars, 1-SE rule.
+    """Choose the number of basis vectors K by cross-validation over held-out stars (1-SE rule).
 
-    Stars are split into ``n_folds`` groups; for each group the basis (``k_max`` vectors) is built
-    from the other stars. A held-out star's ridge coefficients (prior variance S_k^2 / n_train,
-    plus a free constant) are fitted on alternate blocks of ``block`` cadences and tested on the
-    others, both ways round. The score is the mean squared residual of ``nbin``-cadence bin means
-    (``native=True``: unbinned), relative to K=0 (constant only), averaged over stars. The chosen K
-    is the smallest whose mean is within one standard error of the minimum.
+    Parameters
+    ----------
+    flux, mask : the ensemble, as for :func:`build_basis` (screen it first).
+    k_max : largest K tried; every K from 0 to ``k_max`` is scored.
+    n_folds : stars are split into this many groups; each group is held out in turn and the
+        basis is built from the others.
+    block : cadences per block; a held-out star is fitted on alternate blocks and tested on
+        the others, then the other way round. Default ``max(n_cad // 12, 10)``.
+    nbin : the score is the mean square of ``nbin``-cadence bin means of the test residuals,
+        so it measures the slow systematics the basis is for rather than white noise. Default
+        ``max(min(30, block // 2), 1)``. ``native=True`` scores unbinned residuals.
+    n_iter : EM iterations for each basis. seed : seeds the split into folds.
+
+    The held-out fit is a ridge fit (prior variance S_k^2 / n_train per vector, plus a free
+    constant). Scores are relative to K=0 (constant only) and averaged over stars; ``k`` is the
+    smallest K whose mean is within one standard error of the minimum.
+
+    Example
+    -------
+    >>> r = sippy.choose_k(flux[screen.survivors], k_max=10)
+    >>> r.k, r.k_best
     """
     x, ok = _prep(flux, mask)
     m, nt = x.shape
+    if m < 2 or n_folds < 2:
+        raise ValueError("choose_k needs at least 2 stars and n_folds >= 2")
     block = int(block or max(nt // 12, 10))
     nbin = int(nbin or max(min(30, block // 2), 1))
     rng = np.random.default_rng(seed)
     folds = np.array_split(rng.permutation(m), n_folds)
     ks = np.arange(0, k_max + 1)
-    bid = (np.arange(nt) // block) % 2
+    half = (np.arange(nt) // block) % 2                 # alternate blocks: 0, 1, 0, 1, ...
     out = np.full((m, len(ks)), np.nan)
     for fold in folds:
-        tr = np.setdiff1d(np.arange(m), fold)
-        b = build_basis(x[tr], ok[tr], k=k_max, n_iter=n_iter)
-        lam = np.maximum(b.singular_values**2 / len(tr), 1e-12)
+        train = np.setdiff1d(np.arange(m), fold)
+        b = build_basis(x[train], ok[train], k=k_max, n_iter=n_iter)
+        lam = np.maximum(b.singular_values**2 / len(train), 1e-12)
         for i in fold:
-            okk = ok[i]
-            sc = _rsigma(x[i]) if okk.sum() > 3 else np.nan
+            sc = _rsigma(x[i]) if ok[i].sum() > 3 else np.nan
             if not np.isfinite(sc) or sc <= 0:
                 continue
-            y = np.where(okk, x[i], 0.0) / sc
-            sg = max(_sigma_pp(np.where(okk, y, np.nan)), 1e-6)
-            err = np.zeros(len(ks))
-            for ph in (0, 1):
-                trn, tst = okk & (bid == ph), okk & (bid != ph)
-                if trn.sum() <= k_max + 2 or tst.sum() == 0:
-                    err[:] = np.nan
-                    break
-                for a, kk in enumerate(ks):
-                    if kk == 0:
-                        pred = np.full(nt, y[trn].mean())
-                    else:
-                        th = _ridge(b.vectors[:, :kk], y, sg, trn, lam[:kk])
-                        pred = b.vectors[:, :kk] @ th[:kk] + th[kk]
-                    r = np.where(tst, y - pred, np.nan)
-                    if native or nbin == 1:
-                        err[a] += np.nanmean(r**2)
-                    else:
-                        n = (nt // nbin) * nbin
-                        rr = r[:n].reshape(-1, nbin)
-                        cnt = np.isfinite(rr).sum(1)
-                        fin = np.isfinite(rr)
-                        mm = (np.where(fin, rr, 0.0).sum(1) / np.maximum(cnt, 1))[cnt >= 0.7 * nbin]
-                        err[a] += np.mean(mm**2)
-            out[i] = err / err[0]
-    good = np.all(np.isfinite(out), axis=1)
-    out = out[good]
+            y = np.where(ok[i], x[i], 0.0) / sc
+            sg = max(_sigma_pp(np.where(ok[i], y, np.nan)), 1e-6)
+            err = _held_out_errors(y, ok[i], sg, half, b.vectors, lam, ks, k_max, 1 if native else nbin)
+            if err is not None:
+                out[i] = err / err[0]
+    out = out[np.all(np.isfinite(out), axis=1)]
+    if len(out) < 2:
+        raise ValueError(f"only {len(out)} stars could be scored (each needs more than k_max + 2 "
+                         "valid cadences in each half); lower k_max or block, or add stars")
     mean = out.mean(0)
     se = out.std(0, ddof=1) / np.sqrt(len(out))
     kb = int(np.argmin(mean))

@@ -38,6 +38,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ._util import short_repr
 from .basis import Basis, build_basis
 
 __all__ = ["K2scStar", "K2scBasis", "INPUTS", "k2sc_available", "relative_flux", "run_k2sc",
@@ -62,6 +63,8 @@ class K2scStar:
     time_trend: np.ndarray | None = None
     quality: np.ndarray | None = None
     success: bool = True          # k2sc's GP-fit convergence flag (``res.success``)
+
+    __repr__ = short_repr
 
     def __post_init__(self):
         self.cadenceno = np.asarray(self.cadenceno)
@@ -91,6 +94,8 @@ class K2scBasis:
     frac_valid: np.ndarray    # (n_star,) fraction of grid cadences present for each star
     input: str
     converged: np.ndarray     # (n_star,) k2sc GP fit converged (always True for stars not from k2sc)
+
+    __repr__ = short_repr
 
     @property
     def vectors(self) -> np.ndarray:

@@ -111,7 +111,14 @@ def load_spoc_cbvs(
     ``cadenceno`` matches nothing and ``time_btjd`` is given, vectors are interpolated linearly
     onto ``time_btjd`` across steps of at most 1.5 cadences. Unmatched or gapped cadences are
     ``NaN``: drop them (see :func:`valid_cadences`) before building a periodogram. With neither
-    key the native ``(n_cbv, K)`` vectors are returned.
+    key the native ``(n_cbv, K)`` vectors are returned. ``time_btjd`` is in days (BTJD).
+
+    Example
+    -------
+    >>> from sippy.spoc import valid_cadences
+    >>> cbv = sippy.load_spoc_cbvs("tess...-cbv.fits", cadenceno=lc_cadenceno)
+    >>> ok = valid_cadences(cbv, flux)
+    >>> pg = sippy.periodogram(t[ok], flux[ok], err[ok], freqs_cpd, basis=cbv[ok])
     """
     types = [cbv_types] if isinstance(cbv_types, str) else list(cbv_types)
     is_hdul = isinstance(cbv_fits, fits.HDUList)
@@ -120,20 +127,25 @@ def load_spoc_cbvs(
         for ty in types:
             for hdu in _find_cbv_hdus(hdul, ty):
                 native, keys = _read_native(hdu, n_components)
-                if cadenceno is not None and "CADENCENO" in keys:
-                    cad = np.asarray(cadenceno, dtype=np.float64)
-                    matched = np.isin(cad, keys["CADENCENO"][np.isfinite(keys["CADENCENO"])])
-                    if np.any(matched) or time_btjd is None or "TIME" not in keys:
-                        blocks.append(_align_columns(native, keys["CADENCENO"], cad, tol=0.0))
-                    else:
-                        blocks.append(_interp_columns(native, keys["TIME"], np.asarray(time_btjd, dtype=np.float64)))
-                elif time_btjd is not None:
-                    steps = np.diff(np.sort(keys["TIME"][np.isfinite(keys["TIME"])]))
-                    half = 0.5 * float(np.median(steps[steps > 0.0])) if np.any(steps > 0.0) else 0.0
-                    blocks.append(_align_columns(native, keys["TIME"], np.asarray(time_btjd, dtype=np.float64), tol=half))
-                else:
-                    blocks.append(native)
+                blocks.append(_place_on_grid(native, keys, cadenceno, time_btjd))
     return np.vstack(blocks).T
+
+
+def _place_on_grid(native, keys, cadenceno, time_btjd):
+    """Put the (n_vec, n_cbv_cad) vectors of one extension on the caller's cadences, as
+    :func:`load_spoc_cbvs` describes: exact ``cadenceno`` match first, else nearest ``TIME``
+    within half a cadence, else (cadence numbers that match nothing) linear interpolation."""
+    if cadenceno is not None and "CADENCENO" in keys:
+        cad = np.asarray(cadenceno, dtype=np.float64)
+        matched = np.isin(cad, keys["CADENCENO"][np.isfinite(keys["CADENCENO"])])
+        if np.any(matched) or time_btjd is None or "TIME" not in keys:
+            return _align_columns(native, keys["CADENCENO"], cad, tol=0.0)
+        return _interp_columns(native, keys["TIME"], np.asarray(time_btjd, dtype=np.float64))
+    if time_btjd is not None:
+        steps = np.diff(np.sort(keys["TIME"][np.isfinite(keys["TIME"])]))
+        half = 0.5 * float(np.median(steps[steps > 0.0])) if np.any(steps > 0.0) else 0.0
+        return _align_columns(native, keys["TIME"], np.asarray(time_btjd, dtype=np.float64), tol=half)
+    return native
 
 
 def valid_cadences(*arrays: np.ndarray) -> np.ndarray:
