@@ -57,13 +57,24 @@ class RampBasis:
 
 
 def split_segments(t, gap: float = 0.15, min_points: int = 1) -> list[tuple[int, int]]:
-    """Index ranges ``(start, stop)`` (stop exclusive) of runs of ``t`` between gaps.
+    """Index ranges of the runs of ``t`` between gaps.
 
-    ``t`` is sorted, in days; a gap is a step longer than ``gap`` days. Runs with fewer than
-    ``min_points`` cadences are left out.
+    Parameters
+    ----------
+    t : array_like, shape (N,)
+        Sorted times in days.
+    gap : float, default 0.15
+        A step longer than this (days) starts a new run.
+    min_points : int, default 1
+        Runs with fewer cadences are left out.
 
-    Example
+    Returns
     -------
+    list of (int, int)
+        ``(start, stop)`` index pairs, stop exclusive.
+
+    Examples
+    --------
     >>> sippy.split_segments(t_days)        # e.g. [(0, 9000), (9000, 17500)] for two orbits
     """
     t_arr = as_times(t, require_sorted=True)
@@ -101,15 +112,33 @@ def ramp_basis(
 
     Parameters
     ----------
-    t : (N,) sorted times in days. sigma : scalar or (N,) uncertainties, units of y.
-    gap : a step in ``t`` longer than this (days) starts a new segment.
-    taus : e-folding times (days) of the ramps; ``DWARF_TAUS`` (default) or ``GIANT_TAUS``.
-    offsets : add a step-offset column per segment.
-    l2_exp, l2_offset : ridge strengths; prior variance is ``1 / (l2 * sum(1 / sigma^2))``.
-    fit_mean : must equal the ``fit_mean`` you pass to :func:`sippy.periodogram`.
-    max_tau_fraction : a ramp is used only if ``tau <= max_tau_fraction * segment duration``.
-    min_points : segments with fewer cadences get no columns.
+    t : array_like, shape (N,)
+        Sorted times in days.
+    sigma : float or array_like, shape (N,)
+        Uncertainties, in the units of y.
+    gap : float, default 0.15
+        A step in ``t`` longer than this (days) starts a new segment.
+    taus : tuple of float, default DWARF_TAUS
+        E-folding times (days) of the ramps; ``DWARF_TAUS`` or ``GIANT_TAUS``.
+    offsets : bool, default True
+        Add a step-offset column per segment.
+    l2_exp, l2_offset : float
+        Ridge strengths of the ramp and offset columns (defaults 1e-3 and 1e-6); the prior
+        variance is ``1 / (l2 * sum(1 / sigma^2))``.
+    fit_mean : bool, default True
+        Must equal the ``fit_mean`` you pass to :func:`sippy.periodogram`.
+    max_tau_fraction : float, default 0.4
+        A ramp is used only if ``tau <= max_tau_fraction * segment duration``.
+    min_points : int, default 10
+        Segments with fewer cadences get no columns.
 
+    Returns
+    -------
+    RampBasis
+        ``vectors`` (N, K), ``Lambda`` (K,), ``labels`` and ``segments``.
+
+    Notes
+    -----
     Each kept segment gets one exponential per allowed ``tau`` (zero outside the segment; none
     if the segment has zero duration), plus an offset column. With ``fit_mean=True`` the first
     segment's offset is left out (the fitted mean plays its part) and columns are centred; with
@@ -120,8 +149,8 @@ def ramp_basis(
     cadences get no columns of their own and ``seg{i}`` labels index the kept segments only; with
     ``fit_mean=False`` such cadences are modelled at level zero.
 
-    Example
-    -------
+    Examples
+    --------
     >>> ramp = sippy.ramp_basis(t_days, sigma, taus=sippy.GIANT_TAUS)
     >>> ramp.labels
     """
@@ -185,15 +214,27 @@ def ramp_basis(
 
 
 def combine_bases(basis, Lambda, ramp: RampBasis) -> tuple[np.ndarray, np.ndarray]:
-    """Append a :class:`RampBasis` to an existing basis; returns ``(A, lam)`` for the periodogram.
+    """Append a :class:`RampBasis` to an existing basis, for :func:`sippy.periodogram`.
 
-    ``basis`` is (N, K0) (e.g. ``Basis.vectors`` or SPOC CBVs on the same cadences) or None.
-    ``Lambda`` is its prior: None for flat (``inf``) on all K0 columns, or a (K0,) variance
-    vector. Returns ``A`` (N, K0 + K) and ``lam`` (K0 + K,), the ramp columns last. A (K0, K0)
-    covariance ``Lambda`` raises ``NotImplementedError``.
+    Parameters
+    ----------
+    basis : array_like, shape (N, K0), or None
+        Existing basis on the same cadences, e.g. ``Basis.vectors`` or SPOC CBVs.
+    Lambda : None or array_like, shape (K0,)
+        Its prior: None for flat (``inf``) on all K0 columns, or variances in units of y^2. A
+        (K0, K0) covariance raises ``NotImplementedError``.
+    ramp : RampBasis
+        From :func:`ramp_basis`.
 
-    Example
+    Returns
     -------
+    A : numpy.ndarray, shape (N, K0 + K)
+        Combined basis, the ramp columns last.
+    lam : numpy.ndarray, shape (K0 + K,)
+        Combined prior variances.
+
+    Examples
+    --------
     >>> A, lam = sippy.combine_bases(basis.vectors, None, sippy.ramp_basis(t_days, sigma))
     >>> pg = sippy.periodogram(t_days, y, sigma, freqs_cpd, basis=A, Lambda=lam)
     """

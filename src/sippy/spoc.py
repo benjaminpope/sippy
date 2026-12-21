@@ -104,17 +104,31 @@ def load_spoc_cbvs(
 ) -> np.ndarray:
     """Read CBVs from a TESS SPOC ``*-cbv.fits`` file as an ``(n_cad, K)`` basis matrix.
 
-    ``cbv_types`` is one name or a sequence (``"SingleScale"``, ``"MultiScale"``, ``"Spike"``);
-    columns of all matches are stacked in the order given, with up to ``n_components`` vectors
-    taken from each matching extension (all bands for MultiScale). Cadences are matched exactly
-    on ``cadenceno`` when given, else to the nearest CBV ``TIME`` within half a cadence; if
-    ``cadenceno`` matches nothing and ``time_btjd`` is given, vectors are interpolated linearly
-    onto ``time_btjd`` across steps of at most 1.5 cadences. Unmatched or gapped cadences are
-    ``NaN``: drop them (see :func:`valid_cadences`) before building a periodogram. With neither
-    key the native ``(n_cbv, K)`` vectors are returned. ``time_btjd`` is in days (BTJD).
+    Parameters
+    ----------
+    cbv_fits : str, path or astropy.io.fits.HDUList
+        The CBV file.
+    cadenceno : array_like of int, shape (n_cad,), optional
+        Cadence numbers of the light curve; matched exactly.
+    time_btjd : array_like, shape (n_cad,), optional
+        Times of the light curve in days (BTJD). Without ``cadenceno``, matched to the nearest
+        CBV ``TIME`` within half a cadence; if ``cadenceno`` matches nothing, vectors are
+        interpolated linearly onto ``time_btjd`` across steps of at most 1.5 cadences.
+    n_components : int, default 8
+        Vectors taken from each matching extension (from all bands for MultiScale).
+    cbv_types : str or sequence of str, default "SingleScale"
+        ``"SingleScale"``, ``"MultiScale"`` and/or ``"Spike"``; columns of all matches are
+        stacked in the order given.
 
-    Example
+    Returns
     -------
+    numpy.ndarray, shape (n_cad, K)
+        The basis. Unmatched or gapped cadences are ``NaN``: drop them (see
+        :func:`valid_cadences`) before building a periodogram. With neither ``cadenceno`` nor
+        ``time_btjd``, the native ``(n_cbv, K)`` vectors.
+
+    Examples
+    --------
     >>> from sippy.spoc import valid_cadences
     >>> cbv = sippy.load_spoc_cbvs("tess...-cbv.fits", cadenceno=lc_cadenceno)
     >>> ok = valid_cadences(cbv, flux)
@@ -149,7 +163,21 @@ def _place_on_grid(native, keys, cadenceno, time_btjd):
 
 
 def valid_cadences(*arrays: np.ndarray) -> np.ndarray:
-    """Boolean mask of cadences where every array (1-D, or 2-D with cadence on axis 0) is finite."""
+    """Boolean mask of cadences where every array is finite.
+
+    Parameters
+    ----------
+    *arrays : array_like
+        Each 1-D, or N-D with cadence on axis 0 (e.g. a basis), all the same length.
+
+    Returns
+    -------
+    numpy.ndarray of bool, shape (n_cad,)
+
+    Examples
+    --------
+    >>> ok = valid_cadences(cbv, flux, flux_err)
+    """
     ok = None
     for a in arrays:
         a = np.asarray(a)

@@ -187,26 +187,35 @@ def periodogram(t, y, sigma, freqs, basis=None, Lambda=None, fit_mean=True, chun
 
     Parameters
     ----------
-    t : (N,) times, days in the rest of sippy. Need not be sorted or evenly spaced.
-    y : (N,) flux, any unit. Must be finite: drop bad cadences from ``t``, ``y``, ``sigma`` and
+    t : array_like, shape (N,)
+        Times; days in the rest of sippy. Need not be sorted or evenly spaced.
+    y : array_like, shape (N,)
+        Flux, any unit. Must be finite: drop bad cadences from ``t``, ``y``, ``sigma`` and
         ``basis`` together first.
-    sigma : scalar or (N,) per-cadence uncertainty, same unit as ``y``.
-    freqs : (F,) test frequencies in cycles per unit of ``t`` (cycles/day for ``t`` in days;
+    sigma : float or array_like, shape (N,)
+        Per-cadence uncertainty, in the units of ``y``.
+    freqs : array_like, shape (F,)
+        Test frequencies in cycles per unit of ``t`` (cycles/day for ``t`` in days;
         micro-Hz / 11.574 = cycles/day). A frequency of 0 has no sine term and gives NaN.
-    basis : (N, K) nuisance vectors (or (N,) for one), e.g. ``Basis.vectors``, SPOC CBVs from
-        :func:`sippy.load_spoc_cbvs` or ``A`` from :func:`sippy.combine_bases`. None: no basis.
-    Lambda : prior on the basis weights. None: flat (unconstrained) on every column. A (K,)
-        vector of variances in units of y^2 (``inf`` = flat for that column), e.g. from
-        :func:`lambda_from_coefficients` or :func:`sippy.combine_bases`. Or a (K, K) covariance.
-    fit_mean : also fit a free constant (almost always wanted).
-    chunk : frequencies evaluated at once; lower it if memory is short. Does not change results.
+    basis : array_like, shape (N, K) or (N,), optional
+        Nuisance vectors, e.g. ``Basis.vectors``, SPOC CBVs from :func:`sippy.load_spoc_cbvs`
+        or ``A`` from :func:`sippy.combine_bases`. None (default): no basis.
+    Lambda : None or array_like, shape (K,) or (K, K), optional
+        Prior on the basis weights. None (default): flat (unconstrained) on every column. A
+        (K,) vector of variances in units of y^2 (``inf`` = flat for that column), e.g. from
+        :func:`lambda_from_coefficients` or :func:`sippy.combine_bases`; or a (K, K) covariance.
+    fit_mean : bool, default True
+        Also fit a free constant (almost always wanted).
+    chunk : int, default 128
+        Frequencies evaluated at once; lower it if memory is short. Does not change results.
 
     Returns
     -------
-    :class:`Periodogram` with ``amplitude``, ``z``, ``phase``, ``a_hat``, ``cov``, ``leverage``.
+    Periodogram
+        ``amplitude``, ``z``, ``phase``, ``a_hat``, ``cov`` and ``leverage`` at each frequency.
 
-    Example
-    -------
+    Examples
+    --------
     >>> pg = sippy.periodogram(t_days, flux, flux_err, f_uhz / 11.574, basis=A, Lambda=lam)
     >>> plt.plot(f_uhz, pg.amplitude)
     """
@@ -224,15 +233,27 @@ def periodogram(t, y, sigma, freqs, basis=None, Lambda=None, fit_mean=True, chun
 
 
 def systematics_curve(t, y, sigma, basis, Lambda=None, fit_mean=True, include_mean=False) -> np.ndarray:
-    """Best-fit systematics ``A w_hat`` (N,) at zero signal, in the units of ``y``: for plotting.
+    """Best-fit systematics ``A w_hat`` at zero signal, for plotting.
 
-    ``w_hat = B^-1 A^T C^-1 y`` with ``t``, ``y``, ``sigma``, ``basis``, ``Lambda`` and
-    ``fit_mean`` as in :func:`periodogram`. The fitted constant is left out unless
-    ``include_mean``. The periodogram does not subtract this curve: it refits the basis jointly
-    with each sinusoid.
+    Parameters
+    ----------
+    t, y, sigma, basis, Lambda, fit_mean
+        As in :func:`periodogram`; ``basis`` is required here.
+    include_mean : bool, default False
+        Add the fitted constant back to the curve.
 
-    Example
+    Returns
     -------
+    numpy.ndarray, shape (N,)
+        ``A w_hat`` with ``w_hat = B^-1 A^T C^-1 y``, in the units of ``y``.
+
+    Notes
+    -----
+    The periodogram does not subtract this curve: it refits the basis jointly with each
+    sinusoid.
+
+    Examples
+    --------
     >>> plt.plot(t, y - sippy.systematics_curve(t, y, sigma, A, Lambda=lam))
     """
     t = as_times(t)
@@ -249,20 +270,30 @@ def systematics_curve(t, y, sigma, basis, Lambda=None, fit_mean=True, include_me
 
 
 def lambda_from_coefficients(coeffs, robust=True, center="zero", floor=1e-12) -> np.ndarray:
-    """Prior variances (K,) for ``Lambda`` from an ensemble of fitted coefficients (n_star, K).
+    """Prior variances for ``Lambda`` from an ensemble of fitted coefficients.
 
-    The variances are in the squared units of ``coeffs``: pass
-    ``Basis.physical_coefficients`` (flux units) for a target in the same flux units. Rows with
-    any non-finite entry are ignored.
+    Parameters
+    ----------
+    coeffs : array_like, shape (n_star, K)
+        Fitted coefficients, e.g. ``Basis.physical_coefficients`` (flux units) for a target in
+        the same flux units. Rows with any non-finite entry are ignored.
+    robust : bool, default True
+        Use ``(1.4826 MAD)^2``, so a few unusual stars do not inflate it. False gives the mean
+        square (``center='zero'``) or the variance (``center='median'``, about the mean).
+    center : {'zero', 'median'}, default 'zero'
+        'zero' measures spread about zero, matching the zero-mean prior of :func:`periodogram`
+        (the MAD becomes the median of ``|c|``); 'median' measures it about each column's
+        median.
+    floor : float, default 1e-12
+        Variances are clipped below at this value.
 
-    ``robust=True`` (default) uses ``(1.4826 MAD)^2``, so a few unusual stars do not inflate it.
-    ``center='zero'`` (default) measures spread about zero, matching the zero-mean prior of
-    :func:`periodogram` (the MAD becomes the median of ``|c|``); ``center='median'`` measures it
-    about each column's median. ``robust=False`` gives the mean square (about zero) or the
-    variance (about the mean). Variances are clipped below at ``floor``.
-
-    Example
+    Returns
     -------
+    numpy.ndarray, shape (K,)
+        Variances in the squared units of ``coeffs``.
+
+    Examples
+    --------
     >>> lam = sippy.lambda_from_coefficients(basis.physical_coefficients)
     >>> pg = sippy.periodogram(t, y, sigma, freqs, basis=basis.vectors, Lambda=lam)
     """
@@ -315,17 +346,31 @@ def calibrate_null(t, sigma, freqs, basis=None, Lambda=None, fit_mean=True, n_si
                    seed=0, chunk=64) -> NullCalibration:
     """Empirical null distribution: ``n_sim`` noise-only light curves through the same periodogram.
 
-    ``t``, ``sigma``, ``freqs``, ``basis``, ``Lambda``, ``fit_mean`` and ``chunk`` are as in
-    :func:`periodogram`. Noise is white N(0, sigma^2) unless ``sampler(rng, n_sim)`` is given,
-    which must return an (n_sim, N) array (``rng`` is a ``numpy.random.Generator`` seeded with
-    ``seed``, so results are reproducible).
+    Parameters
+    ----------
+    t, sigma, freqs, basis, Lambda, fit_mean, chunk
+        As in :func:`periodogram`.
+    n_sim : int, default 500
+        Number of simulated light curves.
+    sampler : callable, optional
+        ``sampler(rng, n_sim)`` returning an (n_sim, N) array of noise in the units of ``y``;
+        ``rng`` is a ``numpy.random.Generator``. None (default): white N(0, sigma^2).
+    seed : int, default 0
+        Seed for ``rng``, so results are reproducible.
 
+    Returns
+    -------
+    NullCalibration
+        ``z`` and ``amp2`` of every simulation at every frequency, and ``psd_scale``.
+
+    Notes
+    -----
     ``psd_scale = N dt / 2`` with ``dt`` the median cadence (in the units of ``t``) is the
     one-sided density convention for white noise with a flat-mean fit; with a basis the operator
     is not unitary, so look at :meth:`NullCalibration.noise_amp2` for the actual floor.
 
-    Example
-    -------
+    Examples
+    --------
     >>> cal = sippy.calibrate_null(t, sigma, freqs, basis=A, Lambda=lam, n_sim=300)
     >>> real = pg.z.max() > cal.fap_level(0.01, max_over_freq=True)
     """

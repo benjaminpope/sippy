@@ -71,23 +71,32 @@ def build_basis(flux, mask=None, k=8, n_iter=15, delta=1.345) -> Basis:
 
     Parameters
     ----------
-    flux : (n_star, n_cad) light curves on one cadence grid; NaN marks missing cadences.
-    mask : optional (n_star, n_cad) bool, False for cadences to ignore (as well as NaN).
-    k : number of vectors. Capped at ``min(n_star, n_cad)``.
-    n_iter : EM iterations.
-    delta : Huber threshold in robust sigmas; points further from the model are down-weighted
-        by ``delta / |residual|``, so a few variable stars or outliers cannot dominate.
+    flux : array_like, shape (n_star, n_cad)
+        Light curves on one cadence grid; NaN marks missing cadences. Every star needs at
+        least one valid cadence.
+    mask : array_like of bool, shape (n_star, n_cad), optional
+        False for cadences to ignore (as well as NaN).
+    k : int, default 8
+        Number of vectors. Capped at ``min(n_star, n_cad)``.
+    n_iter : int, default 15
+        EM iterations.
+    delta : float, default 1.345
+        Huber threshold in robust sigmas; points further from the model are down-weighted by
+        ``delta / |residual|``, so a few variable stars or outliers cannot dominate.
 
     Returns
     -------
-    :class:`Basis` with ``vectors`` (n_cad, K), ``coefficients`` (n_star, K) and ``scales``.
+    Basis
+        ``vectors`` (n_cad, K), ``coefficients`` (n_star, K) and ``scales`` (n_star,).
 
+    Notes
+    -----
     Each star is first divided by its robust scatter, so bright and faint stars count equally.
     Missing cadences get zero weight (Bailey 2012 style EM-PCA). The sign of each vector is
     fixed so that it sums to a positive number, which makes runs reproducible.
 
-    Example
-    -------
+    Examples
+    --------
     >>> basis = sippy.build_basis(flux[screen.survivors], k=6)
     """
     x, obs = _prep(flux, mask)
@@ -132,15 +141,26 @@ def build_basis(flux, mask=None, k=8, n_iter=15, delta=1.345) -> Basis:
 
 
 def fit_coefficients(vectors, y, mask=None, fit_const=True) -> np.ndarray:
-    """Least-squares coefficients (K,) of one light curve ``y`` on basis ``vectors``.
+    """Least-squares coefficients of one light curve on a basis.
 
-    ``vectors`` is (n_cad, K) (e.g. ``Basis.vectors``; an (n_cad,) array is one vector), ``y``
-    is (n_cad,) and ``mask`` an optional (n_cad,) bool, False for cadences to ignore; NaN in
-    ``y`` is ignored too. With ``fit_const`` (the equivalent of ``fit_mean`` elsewhere) a
-    constant is fitted jointly and not returned. The result is in the units of ``y``.
+    Parameters
+    ----------
+    vectors : array_like, shape (n_cad, K) or (n_cad,)
+        Basis, e.g. ``Basis.vectors``; a 1-D array is one vector.
+    y : array_like, shape (n_cad,)
+        Light curve; NaN cadences are ignored.
+    mask : array_like of bool, shape (n_cad,), optional
+        False for cadences to ignore.
+    fit_const : bool, default True
+        Fit a constant jointly (the equivalent of ``fit_mean`` elsewhere); it is not returned.
 
-    Example
+    Returns
     -------
+    numpy.ndarray, shape (K,)
+        Coefficients in the units of ``y``.
+
+    Examples
+    --------
     >>> coeffs = np.array([sippy.fit_coefficients(basis.vectors, f) for f in other_stars])
     """
     y = np.asarray(y, float)
@@ -293,17 +313,42 @@ def screen_variables(t_days, flux, mask=None, n_modes=3, max_iter=8, tmag=None, 
 
     Parameters
     ----------
-    t_days : (n_cad,) times in **days**.
-    flux : (n_star, n_cad) light curves; NaN (or ``mask=False``) marks missing cadences.
-    n_modes : common modes removed before the tests (rebuilt every pass from the current
-        survivors, so flagged stars cannot contaminate them).
-    max_iter : maximum number of passes; stops early when the survivors stop changing.
-    tmag : optional (n_star,) TESS magnitudes; the scatter test then compares each star with a
-        quadratic trend in magnitude instead of with the ensemble median.
-    ls_snr, scatter_sigma, hf_min, min_valid : test thresholds (below).
-    hf_band_uhz, ref_band_uhz, fmax_uhz : frequency bands in **micro-Hz**.
-    oversample : oversampling of the Lomb-Scargle grid.
+    t_days : array_like, shape (n_cad,)
+        Times in **days**.
+    flux : array_like, shape (n_star, n_cad)
+        Light curves; NaN (or ``mask=False``) marks missing cadences.
+    mask : array_like of bool, shape (n_star, n_cad), optional
+        False for cadences to ignore.
+    n_modes : int, default 3
+        Common modes removed before the tests (rebuilt every pass from the current survivors,
+        so flagged stars cannot contaminate them).
+    max_iter : int, default 8
+        Maximum number of passes; stops early when the survivors stop changing.
+    tmag : array_like, shape (n_star,), optional
+        TESS magnitudes; the scatter test then compares each star with a quadratic trend in
+        magnitude instead of with the ensemble median.
+    ls_snr : float, default 6.0
+        Threshold of the ``LS_peak`` test (see Notes).
+    scatter_sigma : float, default 5.0
+        Threshold of the ``scatter`` test, in robust sigmas.
+    hf_min : float, default 1.5
+        Lowest threshold of the ``HF_band_excess`` test.
+    hf_band_uhz, ref_band_uhz : tuple of float or None
+        Frequency bands (low, high) in **micro-Hz** of the ``HF_band_excess`` test; None skips it.
+    fmax_uhz : float, default 4160.0
+        Highest frequency searched, in **micro-Hz** (capped at 0.98 of the Nyquist frequency).
+    min_valid : float, default 0.7
+        Lowest fraction of cadences present before a star is flagged ``low_valid``.
+    oversample : int, default 3
+        Oversampling of the Lomb-Scargle frequency grid.
 
+    Returns
+    -------
+    ScreenResult
+        ``flagged``, ``survivors``, ``reasons`` and the statistics behind them.
+
+    Notes
+    -----
     A star is flagged, with the reason recorded, for any of:
 
     * ``LS_peak``: highest Lomb-Scargle peak above ``ls_snr`` times the local median amplitude;
@@ -314,10 +359,11 @@ def screen_variables(t_days, flux, mask=None, n_modes=3, max_iter=8, tmag=None, 
       Nyquist frequency, or when either band is None;
     * ``low_valid``: fewer than ``min_valid`` of the cadences present.
 
-    Example
-    -------
+    Examples
+    --------
     >>> screen = sippy.screen_variables(t_days, flux, tmag=tmag)
-    >>> print(sum(screen.flagged), "flagged;", [r for r in screen.reasons if r][:5])
+    >>> quiet = flux[screen.survivors]
+    >>> print(screen.flagged.sum(), "flagged:", [r for r in screen.reasons if r])
     """
     t = np.asarray(t_days, float)
     x, ok = _prep(flux, mask)
@@ -419,23 +465,42 @@ def choose_k(flux, mask=None, k_max=15, n_folds=5, block=None, nbin=None, n_iter
 
     Parameters
     ----------
-    flux, mask : the ensemble, as for :func:`build_basis` (screen it first).
-    k_max : largest K tried; every K from 0 to ``k_max`` is scored.
-    n_folds : stars are split into this many groups; each group is held out in turn and the
-        basis is built from the others.
-    block : cadences per block; a held-out star is fitted on alternate blocks and tested on
-        the others, then the other way round. Default ``max(n_cad // 12, 10)``.
-    nbin : the score is the mean square of ``nbin``-cadence bin means of the test residuals,
-        so it measures the slow systematics the basis is for rather than white noise. Default
-        ``max(min(30, block // 2), 1)``. ``native=True`` scores unbinned residuals.
-    n_iter : EM iterations for each basis. seed : seeds the split into folds.
+    flux : array_like, shape (n_star, n_cad)
+        The ensemble, as for :func:`build_basis` (screen it first).
+    mask : array_like of bool, shape (n_star, n_cad), optional
+        False for cadences to ignore.
+    k_max : int, default 15
+        Largest K tried; every K from 0 to ``k_max`` is scored.
+    n_folds : int, default 5
+        Stars are split into this many groups; each group is held out in turn and the basis is
+        built from the others.
+    block : int, optional
+        Cadences per block; a held-out star is fitted on alternate blocks and tested on the
+        others, then the other way round. Default ``max(n_cad // 12, 10)``.
+    nbin : int, optional
+        The score is the mean square of ``nbin``-cadence bin means of the test residuals, so it
+        measures the slow systematics the basis is for rather than white noise. Default
+        ``max(min(30, block // 2), 1)``.
+    n_iter : int, default 10
+        EM iterations for each basis.
+    seed : int, default 0
+        Seeds the split into folds.
+    native : bool, default False
+        Score unbinned residuals instead of bin means.
 
+    Returns
+    -------
+    ChooseKResult
+        ``k`` (the choice), ``k_best`` and the scores behind them.
+
+    Notes
+    -----
     The held-out fit is a ridge fit (prior variance S_k^2 / n_train per vector, plus a free
     constant). Scores are relative to K=0 (constant only) and averaged over stars; ``k`` is the
     smallest K whose mean is within one standard error of the minimum.
 
-    Example
-    -------
+    Examples
+    --------
     >>> r = sippy.choose_k(flux[screen.survivors], k_max=10)
     >>> r.k, r.k_best
     """
