@@ -78,6 +78,7 @@ SPOC's own co-trending: [docs/nu_indi.md](nu_indi.md).
 | `load_spoc_cbvs(path, cadenceno=..., time_btjd=...)` | Reads TESS SPOC cotrending basis vectors onto your cadences (`NaN` where they have none). |
 | `K2scStar`, `build_basis_from_k2sc(stars, k, input)` | Builds the basis from per-star k2sc outputs (`input="k2sc_corrected"` by default). `run_k2sc` runs k2sc on one star; k2sc is optional and not installed with sippy. |
 | `ramp_basis(t, sigma, ...)`, `combine_bases(basis, Lambda, ramp)`, `split_segments(t, gap)` | Ramps and step offsets after data gaps, and stacking them onto another basis. |
+| `spline_basis(t, sigma, knot_hours=6.0)` | Cubic B-splines for slow trends, one spline per segment between gaps, with flat priors (see [Splines for slow trends](#splines-for-slow-trends)). `t` in days. |
 | `smooth_basis(t, vectors, window_hours=3.0, gap=0.15)` | Opt-in Savitzky-Golay low-pass filter of basis vectors (e.g. CBVs) within each gap-free segment, so their cadence-to-cadence noise is not injected into the fit. `t` in days. |
 
 The [API reference](api.md) has the full signatures and docstrings, and
@@ -129,6 +130,23 @@ ensemble/CBV basis via `combine_bases`), never subtracted from the light curve b
 This functionality is exploratory: the preset time constants (`DWARF_TAUS` = 0.1, 0.3, 0.8 and
 2 d; `GIANT_TAUS` = 0.08 and 0.25 d), gap threshold, and ridge strengths (`l2_exp`, `l2_offset`)
 are defaults chosen on a handful of stars and are not tuned for the user's data.
+
+## Splines for slow trends
+
+To remove slow trends inside the fit, combine `spline_basis` with the **raw** co-trending vectors:
+
+```python
+spline = sippy.spline_basis(t, sigma, knot_hours=6.0)     # t in days
+A, lam = sippy.combine_bases(cbv_vectors, None, spline)   # raw vectors, shape (N, K)
+pg = sippy.periodogram(t, y, sigma, f_uhz / 11.574, basis=A, Lambda=lam)
+```
+
+Use no high-pass filter first and no ramp basis. The knots are at most 6 hours apart, in each
+segment between gaps, and the splines have flat priors. A segment too short for its knots raises an
+error: drop those cadences.
+
+**Warning:** do not use this for stars that oscillate below about 60 µHz, because the splines remove
+that signal. Sensitivity below about 25 µHz is lost.
 
 ## Smoothing basis vectors
 
