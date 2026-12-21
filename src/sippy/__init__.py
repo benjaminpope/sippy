@@ -13,11 +13,13 @@ from .periodogram import (  # noqa: E402
 )
 from .basis import Basis, build_basis, choose_k, fit_coefficients, screen_variables  # noqa: E402
 from .k2sc_inputs import K2scBasis, K2scStar, build_basis_from_k2sc, ensemble_matrix, run_k2sc  # noqa: E402
+from .ramps import DWARF_TAUS, GIANT_TAUS, RampBasis, combine_bases, ramp_basis, split_segments  # noqa: E402
 from .spoc import load_spoc_cbvs  # noqa: E402
 
 __all__ = [
-    "Basis", "K2scBasis", "K2scStar", "NullCalibration", "Periodogram", "build_basis",
-    "build_basis_from_k2sc", "calibrate_null", "choose_k", "ensemble_matrix", "fit_coefficients",
-    "lambda_from_coefficients", "load_spoc_cbvs", "periodogram", "run_k2sc", "screen_variables",
-    "systematics_curve",
+    "Basis", "DWARF_TAUS", "GIANT_TAUS", "K2scBasis", "K2scStar", "NullCalibration",
+    "Periodogram", "RampBasis", "build_basis", "build_basis_from_k2sc", "calibrate_null",
+    "choose_k", "combine_bases", "ensemble_matrix", "fit_coefficients",
+    "lambda_from_coefficients", "load_spoc_cbvs", "periodogram", "ramp_basis", "run_k2sc",
+    "screen_variables", "split_segments", "systematics_curve",
 ]
