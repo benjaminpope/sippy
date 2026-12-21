@@ -129,6 +129,26 @@ A, lam = sippy.combine_bases(None, None, rb)   # pass (cbv_vectors, None, rb) fo
 pg = sippy.periodogram(t, y, sigma, np.linspace(0.5, 100.0, 2000), basis=A, Lambda=lam, fit_mean=True)
 ```
 
+## Smoothing basis vectors
+
+Co-trending vectors carry cadence-to-cadence noise of their own. On very bright stars with large
+slow systematics, large fitted coefficients inject that noise across every frequency. `smooth_basis`
+is an opt-in helper that applies a Savitzky-Golay low-pass filter (`polyorder=2`, `mode="interp"`,
+default `window_hours=3.0`) independently within each gap-free segment (via `split_segments`, with
+`t` in days) and re-standardizes each column (`standardise=True`). Nothing calls it by default.
+
+Caveat: smoothing suppresses rapid structure in the basis and costs some sensitivity at low
+frequencies (below roughly 10 microhertz for the default 3-hour window).
+
+```python
+import numpy as np
+import sippy
+
+t = np.arange(5000) / 720.0                                  # days
+smooth = sippy.smooth_basis(t, cbv_vectors, window_hours=3.0, gap=0.15)
+pg = sippy.periodogram(t, y, sigma, freqs, basis=smooth, fit_mean=True)
+```
+
 ## Not in this first version
 
 No multi-sector stitching, no GP noise model (white `sigma` only), no entropy cleaning or ARD.
