@@ -1,8 +1,9 @@
 # API reference
 
-Everything below is importable from the top level (`import sippy; sippy.periodogram(...)`)
-except `valid_cadences`, which is `sippy.spoc.valid_cadences`. Importing `sippy` turns on 64-bit
-floats in JAX.
+This page lists the main entry points of each module, not every helper. Everything below is
+importable from the top level (`import sippy; sippy.periodogram(...)`) except
+`sippy.spoc.valid_cadences`, `sippy.basis.ScreenResult` and `sippy.basis.ChooseKResult`, which
+are imported from their modules. Importing `sippy` turns on 64-bit floats in JAX.
 
 ## Periodogram
 

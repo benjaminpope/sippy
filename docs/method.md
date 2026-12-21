@@ -37,7 +37,7 @@ Two limits:
 * `Lambda=None`: flat priors on every column. This is the Angus, Foreman-Mackey & Johnson (2016,
   arXiv:1505.07105) limit (joint least squares with the basis).
 * A finite `Lambda` (a diagonal vector, or a full matrix): the Gaussian-prior marginalisation of
-  Luger et al. (2017). `lambda_from_coefficients` sets a diagonal `Lambda` from an ensemble of
+  Luger, Foreman-Mackey & Hogg (2017, arXiv:1710.11136). `lambda_from_coefficients` sets a diagonal `Lambda` from an ensemble of
   coefficient vectors by robust scatter.
 
 With no basis and a flat mean, the result is the floating-mean (generalised) Lomb-Scargle
@@ -45,8 +45,11 @@ periodogram.
 
 ## Leverage
 
-The leverage is $\eta(\nu) = \det G / \det G_0$, where $G_0$ is the same $2\times 2$ block with
-only the constant marginalised, so $0 < \eta \le 1$. It is the fraction of the sinusoid's
+The leverage is $\eta(\nu) = \det G / \det G_0$, where $G_0$ is the same $2\times 2$ block
+without the basis (with only the constant marginalised when `fit_mean=True`, with nothing
+marginalised when `fit_mean=False`), so $0 \le \eta \le 1$. It is 0 only where the sinusoid lies
+in the span of flat-prior basis columns; there `periodogram` does not raise, and `cov` and
+`amplitude` become infinite or `nan`. It is the fraction of the sinusoid's
 information that survives marginalisation at that frequency: 1 means no loss of sensitivity; near
 0 means the basis can absorb a sinusoid there, so a non-detection means little. It is reported
 with every spectrum.

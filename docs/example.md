@@ -33,7 +33,7 @@ t = t[(t < 13.2) | (t > 14.4)]
 x = (t - t.mean()) / np.ptp(t)
 basis = np.column_stack([x, x**2 - np.mean(x**2), np.sin(2 * np.pi * t / 9.0), np.cos(2 * np.pi * t / 4.3)])
 systematics = basis @ np.array([6000.0, 3000.0, 2500.0, 1500.0])        # ppm
-ramp = np.where(t > 14.4, -4000.0 * np.exp(-(t - 14.4) / 0.4), 0.0)      # ppm, after the gap
+ramp = np.where(t > 14.4, -4000.0 * np.exp(-(t - 14.4) / 0.2), 0.0)      # ppm, after the gap
 
 # A comb of l = 0, 1, 2 modes under a Gaussian envelope (frequencies in muHz).
 numax, dnu, eps = 60.0, 6.0, 1.0
@@ -69,13 +69,16 @@ Next we build the nuisance terms. The four trend columns are what a real analysi
 from quiet stars on the same CCD (`sippy.build_basis`) or from the SPOC cotrending basis vectors
 (`sippy.load_spoc_cbvs`); here they are given. `sippy.ramp_basis` finds the gap from the
 timestamps and adds decaying exponentials anchored at the start of each segment, plus a step
-offset for the second segment, each with a weak Gaussian prior. `sippy.combine_bases` stacks
+offset for the second segment, each with a weak Gaussian prior. The star is a giant, so we use the
+shorter preset time constants, `sippy.GIANT_TAUS` (0.08 and 0.25 d); `sippy.DWARF_TAUS` adds
+0.8- and 2-day exponentials, which cost more sensitivity at the lowest frequencies. Both presets
+were chosen on a handful of stars. `sippy.combine_bases` stacks
 the two: the trend columns get flat priors (prior variance `inf`) and the ramp columns keep their
 own prior variances. Time is in days, so the frequencies we pass to `sippy.periodogram` must be
 in cycles per day; we work in $\mu$Hz and convert.
 
 ```python
-rb = sippy.ramp_basis(t, sigma, taus=sippy.DWARF_TAUS, fit_mean=True)
+rb = sippy.ramp_basis(t, sigma, taus=sippy.GIANT_TAUS, fit_mean=True)
 A, Lambda = sippy.combine_bases(basis, None, rb)
 
 f_uhz = np.arange(2.0, 200.0, 0.1)          # frequency grid in muHz
@@ -89,8 +92,8 @@ print(f"nuisance basis A: {A.shape[1]} columns; prior variances: "
 
 ```text
 segments found by ramp_basis: ((0, 9504), (9504, 18575))
-ramp columns: exp:seg0:tau0.1, exp:seg0:tau0.3, exp:seg0:tau0.8, exp:seg0:tau2, exp:seg1:tau0.1, exp:seg1:tau0.3, exp:seg1:tau0.8, exp:seg1:tau2, offset:seg1
-nuisance basis A: 13 columns; prior variances: 4 flat, 9 finite
+ramp columns: exp:seg0:tau0.08, exp:seg0:tau0.25, exp:seg1:tau0.08, exp:seg1:tau0.25, offset:seg1
+nuisance basis A: 9 columns; prior variances: 4 flat, 5 finite
 ```
 
 Now the two spectra. With no basis, `sippy.periodogram` is the floating-mean (generalised)
@@ -115,7 +118,7 @@ print(f"  white noise only  {sigma * np.sqrt(np.pi / t.size):6.2f} ppm")
 ```text
 mean amplitude, 120-200 muHz:
   Lomb-Scargle        6.73 ppm
-  sippy               2.49 ppm
+  sippy               2.50 ppm
   white noise only    2.60 ppm
 ```
 
@@ -148,14 +151,21 @@ that survives fitting the nuisance basis: where it is close to 1, the sippy spec
 sensitive as a plain periodogram; where it falls towards 0, the basis can absorb a sinusoid at
 that frequency, so neither a peak nor the absence of one means much there. Here it is above 0.98
 over the modes and falls towards zero near 2.7 $\mu$Hz, the frequency of the 4.3-day trend in
-the basis: the peak the sippy spectrum shows there should not be trusted.
+the basis. The peak in the sippy amplitude there is not leaked trend: that trend is a basis column
+with a flat prior, so it is fitted out exactly. It is noise, amplified because a sinusoid at that
+frequency is almost indistinguishable from the column, so the uncertainty of its amplitude
+(`cov`) becomes very large. The statistic `z` weights the fit by that uncertainty and is only
+modestly raised there (see the title), unlike the amplitude. Read the amplitude only where the
+leverage is high.
 
 ```python
+i = np.argmin(marginalised.leverage)
 fig, ax = plt.subplots(figsize=(9, 3.0))
 ax.plot(f_uhz, marginalised.leverage, color="C0")
 ax.axvspan(nu_modes.min(), nu_modes.max(), color="C1", alpha=0.15, label="injected modes")
 ax.set(xscale="log", ylim=(0.0, 1.05), xlabel=r"frequency [$\mu$Hz]", ylabel="leverage",
-       title=f"leverage over the modes: min {marginalised.leverage[(f_uhz >= nu_modes.min()) & (f_uhz <= nu_modes.max())].min():.3f}")
+       title=(f"lowest leverage {marginalised.leverage[i]:.3f} at {f_uhz[i]:.1f} $\\mu$Hz: amplitude "
+              f"{marginalised.amplitude[i]:.0f} ppm, z = {marginalised.z[i]:.1f} (median z {np.median(marginalised.z):.1f})"))
 ax.legend(loc="lower right", fontsize=8)
 plt.show()
 ```

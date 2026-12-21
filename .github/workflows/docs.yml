@@ -37,18 +37,21 @@ jobs:
           uv venv --python 3.12 .venv
           uv pip install --python .venv/bin/python -e ".[docs]"
 
-      # docs/index.md and docs/example.md are generated from README.md and the
-      # executed notebook; fail if someone edited one side and did not resync.
-      # (This does not re-execute the notebook.)
+      # --strict fails the build on warnings: broken cross-references, missing
+      # nav pages and dead relative links. It runs on the checkout as committed,
+      # before the sync step below can write any missing figure.
+      - name: build documentation (zensical)
+        run: .venv/bin/zensical build --clean --strict
+
+      # docs/index.md, docs/example.md and docs/generated/ come from README.md
+      # and the executed notebook; fail if someone edited one side and did not
+      # resync, including new figures that were never added (`git add -N` makes
+      # untracked files show in the diff). This does not re-execute the notebook.
       - name: check generated pages are in sync
         run: |
           .venv/bin/python docs/scripts/sync_docs.py
+          git add -N docs/
           git diff --exit-code -- docs/
-
-      # --strict fails the build on warnings: broken cross-references, missing
-      # nav pages and dead relative links.
-      - name: build documentation (zensical)
-        run: .venv/bin/zensical build --clean --strict
 
       - name: upload pages artifact
         if: github.event_name != 'pull_request'

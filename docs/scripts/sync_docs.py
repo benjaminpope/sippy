@@ -8,7 +8,7 @@
 A slimmed-down port of virgil's ``scripts/sync_tutorial_docs.py``. It does
 not execute the notebook: run it first, e.g.
 
-    jupyter nbconvert --to notebook --execute --inplace docs/notebooks/example.ipynb
+    jupyter execute --inplace docs/notebooks/example.ipynb
     python docs/scripts/sync_docs.py
 """
 
