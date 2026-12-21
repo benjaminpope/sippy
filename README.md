@@ -103,9 +103,10 @@ The [API reference](docs/api.md) has the full signatures and docstrings, and
   basis can absorb a sinusoid there, so neither a peak nor its absence means much.
 * Cadences with non-finite `t`, `y`, `sigma` or basis values raise an error: drop them first
   (`sippy.spoc.valid_cadences` gives the mask). A test frequency whose sinusoid lies in the span of
-  flat-prior basis columns (`Lambda` `inf` or `None`) makes the fit singular: the leverage is 0 and
-  `cov` and `amplitude` become infinite or `nan`, with no error raised. With finite prior variances
-  the leverage stays above 0.
+  flat-prior basis columns (`Lambda` `inf` or `None`) makes the fit singular: the leverage is 0 up
+  to rounding (it can come out as a tiny negative number), `cov` is huge or infinite, and
+  `amplitude` is meaningless, with no error raised. With finite prior variances the leverage stays
+  above 0.
 
 ## Ramps after data gaps
 

@@ -47,9 +47,9 @@ periodogram.
 
 The leverage is $\eta(\nu) = \det G / \det G_0$, where $G_0$ is the same $2\times 2$ block
 without the basis (with only the constant marginalised when `fit_mean=True`, with nothing
-marginalised when `fit_mean=False`), so $0 \le \eta \le 1$. It is 0 only where the sinusoid lies
-in the span of flat-prior basis columns; there `periodogram` does not raise, and `cov` and
-`amplitude` become infinite or `nan`. It is the fraction of the sinusoid's
+marginalised when `fit_mean=False`), so $0 \le \eta \le 1$ up to rounding. It is 0 only where the sinusoid lies
+in the span of flat-prior basis columns; there `periodogram` does not raise, `cov` is huge or
+infinite and `amplitude` is meaningless. It is the fraction of the sinusoid's
 information that survives marginalisation at that frequency: 1 means no loss of sensitivity; near
 0 means the basis can absorb a sinusoid there, so a non-detection means little. It is reported
 with every spectrum.
