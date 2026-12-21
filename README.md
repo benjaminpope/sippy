@@ -101,6 +101,34 @@ The k2sc-derived bases did not beat the raw-SAP or SPOC bases there. Caveats: th
 flux was the target, and k2sc was fed the spacecraft pointing proxy POS_CORR rather than per-star
 centroids. Sinusoid leverage was >= 0.97 above 20 muHz for every basis and fell toward 0 below ~1 muHz.
 
+## Ramps after data gaps
+
+After a downlink or safe-mode gap, space-telescope light curves often jump and relax roughly
+exponentially over about a day. `ramp_basis(t, sigma, ...)` builds a deterministic basis of
+segment-anchored decaying exponentials and per-segment step offsets from timestamps `t` (in days)
+and per-cadence or scalar `sigma`, paired with ridge prior variances `Lambda` scaled to
+`1 / (l2 * sum(1 / sigma**2))`. Because `t` is in days throughout `sippy.ramps`, `freqs` passed to
+`sippy.periodogram` must be in **cycles per day** (or converted consistently by the caller). The
+ramp basis is always marginalised jointly inside `sippy.periodogram` (alone or stacked onto an
+ensemble/CBV basis via `combine_bases`), never subtracted from the light curve beforehand.
+
+This functionality is exploratory: the preset time constants (`DWARF_TAUS`, `GIANT_TAUS`), gap
+threshold, and ridge strengths (`l2_exp`, `l2_offset`) are defaults chosen on a handful of stars
+and are not tuned for the user's data.
+
+```python
+import numpy as np
+import sippy
+
+# t_days: sorted timestamps in days; y, sigma: flux and uncertainties in matching units
+rb = sippy.ramp_basis(t_days, sigma, taus=sippy.DWARF_TAUS, fit_mean=True)
+A, lam = sippy.combine_bases(cbv_vectors, None, rb)   # flat priors on CBVs, ridge on ramps
+
+freqs_cpd = np.linspace(0.1, 300.0, 5000)             # cycles/day, matching t_days in days
+pg = sippy.periodogram(t_days, y, sigma, freqs_cpd, basis=A, Lambda=lam, fit_mean=True)
+peak_cpd = pg.freq[np.argmax(pg.z)]
+```
+
 ## Not in this first version
 
 No multi-sector stitching, no GP noise model (white `sigma` only), no entropy cleaning or ARD.
