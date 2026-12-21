@@ -24,7 +24,7 @@ def smooth_basis(
     window_hours: float = 3.0,
     polyorder: int = 2,
     gap: float = 0.15,
-    standardise: bool = True,
+    standardise: bool = False,
 ) -> np.ndarray:
     """Low-pass filter each column within each gap-free segment. Returns an array of the same shape as `vectors`.
 
@@ -41,11 +41,15 @@ def smooth_basis(
         Polynomial order for :func:`scipy.signal.savgol_filter` (``mode="interp"``).
     gap : float, default 0.15
         Minimum gap in days separating independent segments (via :func:`sippy.split_segments`).
-        Segments too short to filter are left unchanged.
-    standardise : bool, default True
-        If True, subtract each column's mean and divide by its population standard deviation
-        (``ddof=0``) after filtering; columns with standard deviation below ``1e-12`` are returned
-        as zeros.
+        Only gaps longer than ``gap`` days split the series; shorter gaps lie inside a segment and
+        are filtered across as if the cadences were adjacent. Segments too short to filter are left
+        unchanged.
+    standardise : bool, default False
+        By default (``False``), the smoothed vectors keep the scale of the input, so prior
+        variances (``Lambda``) fitted for the unsmoothed basis remain appropriate. If ``True``,
+        each column is centred on its mean and divided by its population standard deviation
+        (``ddof=0``; columns with standard deviation below ``1e-12`` are returned as zeros),
+        rescaling the basis so that any ``Lambda`` must be refitted on the rescaled basis.
 
     Returns
     -------

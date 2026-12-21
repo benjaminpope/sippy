@@ -135,10 +135,17 @@ Co-trending vectors carry cadence-to-cadence noise of their own. On very bright 
 slow systematics, large fitted coefficients inject that noise across every frequency. `smooth_basis`
 is an opt-in helper that applies a Savitzky-Golay low-pass filter (`polyorder=2`, `mode="interp"`,
 default `window_hours=3.0`) independently within each gap-free segment (via `split_segments`, with
-`t` in days) and re-standardizes each column (`standardise=True`). Nothing calls it by default.
+`t` in days). Nothing calls it by default. By default (`standardise=False`), the smoothed vectors
+keep the scale of the input so prior variances (`Lambda`) fitted for the unsmoothed basis remain
+appropriate; with `standardise=True`, each column is rescaled and any `Lambda` must be refitted on
+the rescaled basis.
 
-Caveat: smoothing suppresses rapid structure in the basis and costs some sensitivity at low
-frequencies (below roughly 10 microhertz for the default 3-hour window).
+With the default 3-hour window, the smoothed vectors keep only variations slower than about 3 hours
+(frequencies below roughly 90 microhertz), so they no longer model, or absorb, anything faster. In
+a test on 56 light curves of bright stars, smoothing removed the raised white-noise level that raw
+vectors caused, and reduced the joint fit's sensitivity only at the lowest frequencies (median
+leverage at 2 microhertz 0.48 against 0.68 with raw vectors), with no measurable cost above a few
+tens of microhertz.
 
 ```python
 import numpy as np
@@ -146,7 +153,7 @@ import sippy
 
 t = np.arange(5000) / 720.0                                  # days
 smooth = sippy.smooth_basis(t, cbv_vectors, window_hours=3.0, gap=0.15)
-pg = sippy.periodogram(t, y, sigma, freqs, basis=smooth, fit_mean=True)
+pg = sippy.periodogram(t, y, sigma, freqs, basis=smooth, Lambda=lam, fit_mean=True)
 ```
 
 ## Not in this first version

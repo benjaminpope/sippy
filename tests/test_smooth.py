@@ -87,6 +87,16 @@ def test_standardise():
     rng = np.random.default_rng(11)
     n = 1000
     t = np.arange(n) * DT
+
+    # Default (standardise=False) preserves scale of a noise-free constant-plus-slow-sinusoid column
+    clean = 5.0 + 3.0 * np.sin(2.0 * np.pi * t / 1.5)
+    out_default = sippy.smooth_basis(t, clean)
+    np.testing.assert_allclose(
+        float(np.std(out_default, ddof=0)),
+        float(np.std(clean, ddof=0)),
+        rtol=0.01,
+    )
+
     v = np.column_stack([
         3.0 * np.sin(2.0 * np.pi * t / 1.5) + 5.0 + 0.2 * rng.normal(size=n),
         -2.0 * np.cos(2.0 * np.pi * t / 0.8) - 10.0 + 0.5 * rng.normal(size=n),
