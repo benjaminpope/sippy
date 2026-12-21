@@ -1,0 +1,62 @@
+# ===== mkdocs.yml =====
+# Documentation site, built with zensical (`zensical build --strict`).
+# Theme, markdown extensions and plugin settings follow virgil's mkdocs.yml.
+
+# ===== Setup and Themes =====
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - attr_list
+  - pymdownx.emoji:
+      emoji_index: !!python/name:zensical.extensions.emoji.twemoji
+      emoji_generator: !!python/name:zensical.extensions.emoji.to_svg
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - pymdownx.arithmatex:
+      generic: true
+
+extra_css:
+  - stylesheets/nav.css
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
+
+site_name: sippy
+repo_url: https://github.com/benjaminpope/sippy
+
+theme:
+  name: material
+  palette:
+    scheme: slate
+  icon:
+    logo: material/chart-bell-curve
+  features:
+    - navigation.sections
+
+# ===== Plugins =====
+plugins:
+  - exclude:
+      glob:
+        - scripts/*
+        - notebooks/*
+  - search
+  - mkdocstrings:
+      default_handler: python
+      handlers:
+        python:
+          paths:
+            - src
+          options:
+            docstring_style: numpy
+            show_source: false
+            show_if_no_docstring: true
+            members_order: source
+            show_category_heading: false
+
+# ===== Navigation =====
+nav:
+  - Home: index.md
+  - "Worked example": example.md
+  - Method: method.md
+  - "API reference": api.md
