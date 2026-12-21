@@ -71,7 +71,8 @@ only.
 * `build_basis(flux, mask, k)`: Huber-weighted EM-PCA with missing cadences on an
   `(n_star, n_cad)` matrix.
 * `screen_variables(...)`: an iterative screen (Lomb-Scargle peak S/N, excess scatter against the
-  ensemble trend, high-band excess), after removing a few common modes on each pass.
+  ensemble trend, high-band excess), after removing a few common modes on each pass. It raises
+  `ValueError` unless the ensemble has more stars than `n_modes`.
 * `choose_k(...)`: the number of vectors $K$ by cross-validation over held-out stars, with the
   one-standard-error rule.
 * `build_basis_from_k2sc(stars, k, input)`: the same from per-star k2sc outputs (next section).

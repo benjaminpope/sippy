@@ -324,7 +324,8 @@ def screen_variables(t_days, flux, mask=None, n_modes=3, max_iter=8, tmag=None, 
         False for cadences to ignore.
     n_modes : int, default 3
         Common modes removed before the tests (rebuilt every pass from the current survivors,
-        so flagged stars cannot contaminate them).
+        so flagged stars cannot contaminate them). The ensemble must have more stars than
+        ``n_modes``; otherwise a ``ValueError`` is raised (the modes would span every star).
     max_iter : int, default 8
         Maximum number of passes; stops early when the survivors stop changing.
     tmag : array_like, shape (n_star,), optional
@@ -382,6 +383,12 @@ def screen_variables(t_days, flux, mask=None, n_modes=3, max_iter=8, tmag=None, 
         raise ValueError("tmag must be finite for every star (drop stars without a magnitude)")
     if not (n_modes >= 1 and max_iter >= 1):
         raise ValueError("n_modes and max_iter must be at least 1")
+    if m <= n_modes:
+        raise ValueError(
+            f"screen_variables needs more stars than common modes: got n_stars = {m} and "
+            f"n_modes = {n_modes}. With n_stars <= n_modes the modes span every star, so the "
+            f"residuals are rounding noise and the screen is meaningless. Pass at least "
+            f"{n_modes + 1} stars (preferably many more), or lower n_modes.")
     f_uhz, fmax = _frequency_grid_uhz(t, fmax_uhz, oversample)
     use_hf = (hf_band_uhz is not None and ref_band_uhz is not None
               and max(hf_band_uhz[1], ref_band_uhz[1]) <= fmax)
