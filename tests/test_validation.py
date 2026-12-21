@@ -102,6 +102,13 @@ def test_basis_builders_checks():
         cp.screen_variables(t, flux[:4], max_iter=0)
     with pytest.raises(ValueError, match="tmag must be finite"):
         cp.screen_variables(t, flux[:4], tmag=np.array([9.0, np.nan, 10.0, 11.0]))
+    # n_stars <= n_modes: refuse (4 stars with n_modes=4, and 3 stars with the default n_modes=3)
+    with pytest.raises(ValueError, match=r"n_stars = 4 and n_modes = 4"):
+        cp.screen_variables(t, flux[:4], n_modes=4)
+    with pytest.raises(ValueError, match=r"n_stars = 3 and n_modes = 3.*at least 4 stars"):
+        cp.screen_variables(t, flux[:3])
+    # one more star than modes is accepted
+    assert cp.screen_variables(t, flux[:4], hf_band_uhz=None).flagged.shape == (4,)
     with pytest.raises(ValueError, match="at least 2 stars"):
         cp.choose_k(flux[:1])
     # 10 stars in 5 folds leaves 8 training stars, too few for k_max=15
