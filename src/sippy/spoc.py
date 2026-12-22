@@ -124,7 +124,7 @@ def load_spoc_cbvs(
     -------
     numpy.ndarray, shape (n_cad, K)
         The basis. Unmatched or gapped cadences are ``NaN``: drop them (see
-        :func:`valid_cadences`) before building a periodogram. With neither ``cadenceno`` nor
+        `valid_cadences`) before building a periodogram. With neither ``cadenceno`` nor
         ``time_btjd``, the native ``(n_cbv, K)`` vectors.
 
     Examples
@@ -147,7 +147,7 @@ def load_spoc_cbvs(
 
 def _place_on_grid(native, keys, cadenceno, time_btjd):
     """Put the (n_vec, n_cbv_cad) vectors of one extension on the caller's cadences, as
-    :func:`load_spoc_cbvs` describes: exact ``cadenceno`` match first, else nearest ``TIME``
+    `load_spoc_cbvs` describes: exact ``cadenceno`` match first, else nearest ``TIME``
     within half a cadence, else (cadence numbers that match nothing) linear interpolation."""
     if cadenceno is not None and "CADENCENO" in keys:
         cad = np.asarray(cadenceno, dtype=np.float64)

@@ -1,18 +1,18 @@
 """Basis-builder input from k2sc outputs (k2sc is NOT a dependency; it is imported lazily).
 
-Entry point: :func:`build_basis_from_k2sc`. It takes one :class:`K2scStar` per ensemble star
+Entry point: `build_basis_from_k2sc`. It takes one `K2scStar` per ensemble star
 (time, flux, the k2sc position component, the k2sc time-trend component, quality), aligns the
 stars by cadence number, forms an (n_star, n_cad) relative-flux matrix and calls
-:func:`sippy.build_basis`. The ``input`` argument chooses what the matrix holds:
+`sippy.build_basis`. The ``input`` argument chooses what the matrix holds:
 
 * ``"k2sc_corrected"`` (default): flux minus the position component (its median removed), so the
   time trend and everything else are kept. This is the default because on the one field tested
-  (see the README) it gave the best held-out residual at 85 and 1000 muHz (third at 1 d, behind the
+  (see the Method page) it gave the best held-out residual at 85 and 1000 muHz (third at 1 d, behind the
   time trend and SPOC single-scale CBVs).
 * ``"k2sc_trend"``: the k2sc time-trend component alone (offered for slow trends).
 * ``"raw"``: the SAP flux as given; no k2sc component is used.
 
-k2sc v2 (branch ``v2-dev``) needs about 17 GB and a minute per star, so :func:`run_k2sc` is never
+k2sc v2 (branch ``v2-dev``) needs about 17 GB and a minute per star, so `run_k2sc` is never
 run in CI. The k2sc call itself is untested here; everything downstream of its outputs is tested
 with synthetic components. k2sc should be given the TESS ``POS_CORR1`` / ``POS_CORR2`` columns as
 its position inputs ``x``, ``y`` (not per-star centroids).
@@ -23,12 +23,12 @@ the matrix, weight zero in the fit). A star is never dropped silently; ``frac_va
 fraction of grid cadences each star has, for the caller (or ``screen_variables``) to act on.
 The one exception is a star with no valid cadence at all, which raises ``ValueError`` (``build_basis``
 cannot fit an all-missing row). A cadence also needs a finite ``time``. Grid cadences where no star
-has valid data are NaN in ``K2scBasis.vectors`` (as :func:`sippy.load_spoc_cbvs` does for gaps), so
+has valid data are NaN in ``K2scBasis.vectors`` (as `sippy.load_spoc_cbvs` does for gaps), so
 ``valid_cadences`` drops them. The median of each star's valid flux must be positive (the flux is
 normalised by it).
 
 k2sc reports whether its GP fit converged (``success``); this is recorded on the star and as
-``K2scBasis.converged``, and :func:`build_basis_from_k2sc` warns about unconverged stars but does not
+``K2scBasis.converged``, and `build_basis_from_k2sc` warns about unconverged stars but does not
 exclude them: that choice is the caller's.
 """
 from __future__ import annotations
@@ -86,7 +86,7 @@ class K2scStar:
 
 @dataclass
 class K2scBasis:
-    """A :class:`sippy.Basis` plus the cadence grid it lives on and the ensemble bookkeeping."""
+    """A `sippy.Basis` plus the cadence grid it lives on and the ensemble bookkeeping."""
     basis: Basis
     cadenceno: np.ndarray     # (n_cad,) grid the vectors are defined on
     time: np.ndarray          # (n_cad,) median time over the stars that have each cadence (NaN if none)
@@ -189,7 +189,7 @@ def ensemble_matrix(stars, input="k2sc_corrected", cadenceno=None):
 def build_basis_from_k2sc(stars, k=8, input="k2sc_corrected", cadenceno=None, **kwargs) -> K2scBasis:
     """Build the common-mode basis from per-star k2sc outputs; ``input`` as in the module docstring.
 
-    ``kwargs`` go to :func:`sippy.build_basis` (``n_iter``, ``delta``). A star with some non-finite
+    ``kwargs`` go to `sippy.build_basis` (``n_iter``, ``delta``). A star with some non-finite
     cadences stays in the ensemble with those cadences missing; ``frac_valid`` tells you how many. A
     star with none raises ``ValueError``. Grid cadences with no valid star are NaN in ``vectors``;
     stars whose k2sc fit did not converge (``K2scStar.success``) trigger a warning, nothing more.
@@ -209,7 +209,7 @@ def build_basis_from_k2sc(stars, k=8, input="k2sc_corrected", cadenceno=None, **
 
 
 def run_k2sc(time, flux, x, y, quality=None, cadenceno=None, **kwargs) -> K2scStar:
-    """Run k2sc (v2) on one star and return its components as a :class:`K2scStar`.
+    """Run k2sc (v2) on one star and return its components as a `K2scStar`.
 
     ``x``, ``y`` should be TESS ``POS_CORR1``, ``POS_CORR2``. Needs ~17 GB and ~1 min per star.
     Raises ``ImportError`` with an explanation if k2sc is not installed.
@@ -231,7 +231,7 @@ def run_k2sc(time, flux, x, y, quality=None, cadenceno=None, **kwargs) -> K2scSt
 def k2sc_relative_flux(time, flux, x, y, quality, kind="position_corrected", **kwargs) -> np.ndarray:
     """One star's chosen component as relative flux (n_cad,); ``kind`` is ``'sap'``, ``'time_trend'``
     or ``'position_corrected'`` (the older names of ``'raw'``, ``'k2sc_trend'``, ``'k2sc_corrected'``).
-    Prefer :func:`build_basis_from_k2sc`, which also aligns cadences."""
+    Prefer `build_basis_from_k2sc`, which also aligns cadences."""
     if kind not in _KIND_TO_INPUT:
         raise ValueError("kind must be 'sap', 'time_trend' or 'position_corrected'")
     input = _KIND_TO_INPUT[kind]

@@ -5,14 +5,16 @@ comparison stars on one cadence grid, with NaN (or ``mask=False``) marking missi
 Times are in **days**; the screen's frequency bands are in **micro-Hz**.
 
 The model for star i is ``flux[i] ~ scales[i] * coefficients[i] @ vectors.T`` (plus noise), with
-``vectors`` (n_cad, K) orthonormal: the K common modes. Typical use::
+``vectors`` (n_cad, K) orthonormal: the K common modes. Typical use:
 
-    screen = sippy.screen_variables(t_days, flux)          # drop variable / noisy stars
-    quiet = flux[screen.survivors]
-    k = sippy.choose_k(quiet).k                            # how many modes
-    basis = sippy.build_basis(quiet, k=k)
-    lam = sippy.lambda_from_coefficients(basis.physical_coefficients)
-    pg = sippy.periodogram(t_days, y, sigma, freqs_cpd, basis=basis.vectors, Lambda=lam)
+```python
+screen = sippy.screen_variables(t_days, flux)          # drop variable / noisy stars
+quiet = flux[screen.survivors]
+k = sippy.choose_k(quiet).k                            # how many modes
+basis = sippy.build_basis(quiet, k=k)
+lam = sippy.lambda_from_coefficients(basis.physical_coefficients)
+pg = sippy.periodogram(t_days, y, sigma, freqs_cpd, basis=basis.vectors, Lambda=lam)
+```
 
 Ported and tidied from the scoping scripts (cbvlib.py, s4_screen.py, s5_basis.py).
 """
@@ -47,10 +49,10 @@ def _prep(flux, mask):
 
 @dataclass
 class Basis:
-    """Result of :func:`build_basis`: ``flux[i] ~ scales[i] * coefficients[i] @ vectors.T``.
+    """Result of `build_basis`: ``flux[i] ~ scales[i] * coefficients[i] @ vectors.T``.
 
-    Pass ``vectors`` as ``basis`` to :func:`sippy.periodogram` (on the same cadences) and
-    ``physical_coefficients`` to :func:`sippy.lambda_from_coefficients` for its ``Lambda``.
+    Pass ``vectors`` as ``basis`` to `sippy.periodogram` (on the same cadences) and
+    ``physical_coefficients`` to `sippy.lambda_from_coefficients` for its ``Lambda``.
     """
     vectors: np.ndarray            # (n_cad, K) orthonormal columns, the common modes
     singular_values: np.ndarray    # (K,)
@@ -62,7 +64,7 @@ class Basis:
     @property
     def physical_coefficients(self) -> np.ndarray:
         """Coefficients in the units of the input flux (``coefficients * scales``): the ensemble to
-        pass to :func:`sippy.lambda_from_coefficients` for a target on the same flux scale."""
+        pass to `sippy.lambda_from_coefficients` for a target on the same flux scale."""
         return self.coefficients * self.scales[:, None]
 
 
@@ -228,7 +230,7 @@ def _star_stats(t_days, r, f_uhz, hf_band, ref_band):
 
 @dataclass
 class ScreenResult:
-    """Result of :func:`screen_variables`. Use ``flux[result.survivors]`` for the quiet stars.
+    """Result of `screen_variables`. Use ``flux[result.survivors]`` for the quiet stars.
 
     ``stats`` holds one (n_star,) array per statistic: ``sigma_pp`` (point-to-point scatter),
     ``ls_snr`` and ``ls_freq_uhz`` (highest Lomb-Scargle peak), ``hf_excess`` (band power
@@ -421,7 +423,7 @@ def screen_variables(t_days, flux, mask=None, n_modes=3, max_iter=8, tmag=None, 
 # ----------------------------------------------------------------------------- choice of K
 @dataclass
 class ChooseKResult:
-    """Result of :func:`choose_k`. Use ``k``; plot ``rel_mse`` +/- ``se`` against ``ks`` to see why."""
+    """Result of `choose_k`. Use ``k``; plot ``rel_mse`` +/- ``se`` against ``ks`` to see why."""
     k: int                    # chosen K: the smallest within one standard error of the best
     k_best: int               # K with the lowest mean held-out error
     ks: np.ndarray            # (n_K,) K values tried, 0..k_max
@@ -478,7 +480,7 @@ def choose_k(flux, mask=None, k_max=15, n_folds=5, block=None, nbin=None, n_iter
     Parameters
     ----------
     flux : array_like, shape (n_star, n_cad)
-        The ensemble, as for :func:`build_basis` (screen it first).
+        The ensemble, as for `build_basis` (screen it first).
     mask : array_like of bool, shape (n_star, n_cad), optional
         False for cadences to ignore.
     k_max : int, default 15

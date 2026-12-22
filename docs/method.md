@@ -77,7 +77,7 @@ only.
   one-standard-error rule.
 * `build_basis_from_k2sc(stars, k, input)`: the same from per-star k2sc outputs (next section).
 * `smooth_basis(t, vectors, ...)`: an optional Savitzky-Golay low-pass filter of the basis vectors
-  within each gap-free segment (see [Smoothing basis vectors](index.md#smoothing-basis-vectors) for when it helps and when it hurts).
+  within each gap-free segment (see [Smoothing basis vectors](choosing-a-basis.md#smoothing-basis-vectors) for when it helps and when it hurts).
 
 ## The k2sc inputs
 

@@ -53,11 +53,15 @@ plugins:
             show_if_no_docstring: true
             members_order: source
             show_category_heading: false
+            # Hide private and special names (__init__, __repr__ and the like).
+            filters:
+              - "!^_"
 
 # ===== Navigation =====
 nav:
   - Home: index.md
   - "Worked example (synthetic)": example.md
   - "Worked example (TESS, ν Indi)": nu_indi.md
+  - "Choosing a basis": choosing-a-basis.md
   - Method: method.md
   - "API reference": api.md
