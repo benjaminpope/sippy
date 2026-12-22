@@ -83,8 +83,9 @@ Co-trending vectors carry cadence-to-cadence noise of their own, and when their 
 coefficients are large (very bright stars with large slow systematics) that noise enters the fit at
 every frequency. `smooth_basis(t, vectors)` is an opt-in helper that nothing calls by default: it
 applies a Savitzky-Golay low-pass filter (`polyorder=2`, `mode="interp"`, a 3-hour window by
-default) to each column within each gap-free segment found by `split_segments`, with `t` in days;
-segments too short for the window are left unchanged. By default (`standardise=False`) the vectors
+default) to each column within each gap-free segment found by `split_segments`, with `t` in days.
+A segment shorter than the window is filtered with a shorter window that fits it, which lets
+faster variations through there; only segments of a few cadences are left unchanged. By default (`standardise=False`) the vectors
 keep their scale, so a `Lambda` fitted for the unsmoothed basis still applies; with
 `standardise=True` each column is rescaled to zero mean and unit standard deviation, and `Lambda`
 must be refitted on the smoothed vectors.

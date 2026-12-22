@@ -346,7 +346,7 @@ def spline_basis(
 
 
 def combine_bases(basis, Lambda, ramp: RampBasis) -> tuple[np.ndarray, np.ndarray]:
-    """Append a `RampBasis` to an existing basis, for `sippy.periodogram`.
+    """Append a `RampBasis` or `SplineBasis` to an existing basis, for `sippy.periodogram`.
 
     Parameters
     ----------
@@ -355,13 +355,13 @@ def combine_bases(basis, Lambda, ramp: RampBasis) -> tuple[np.ndarray, np.ndarra
     Lambda : None or array_like, shape (K0,)
         Its prior: None for flat (``inf``) on all K0 columns, or variances in units of y^2. A
         (K0, K0) covariance raises ``NotImplementedError``.
-    ramp : RampBasis
-        From `ramp_basis`.
+    ramp : RampBasis or SplineBasis
+        From `ramp_basis` or `spline_basis`.
 
     Returns
     -------
     A : numpy.ndarray, shape (N, K0 + K)
-        Combined basis, the ramp columns last.
+        Combined basis, the columns of ``ramp`` last.
     lam : numpy.ndarray, shape (K0 + K,)
         Combined prior variances.
 
