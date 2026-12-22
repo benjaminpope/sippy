@@ -59,9 +59,12 @@ plugins:
 
 # ===== Navigation =====
 nav:
-  - Home: index.md
-  - "Worked example (synthetic)": example.md
-  - "Worked example (TESS, ν Indi)": nu_indi.md
-  - "Choosing a basis": choosing-a-basis.md
-  - Method: method.md
-  - "API reference": api.md
+  - Guide:
+      - Home: index.md
+      - "Choosing a basis": choosing-a-basis.md
+      - "Worked example (synthetic)": example.md
+      - "Worked example (TESS, ν Indi)": nu_indi.md
+  - "API and technical reference":
+      - "API reference": api.md
+      - Method: method.md
+      - Development: development.md
