@@ -240,8 +240,8 @@ def spline_basis(
     t : array_like, shape (N,)
         Sorted times in days.
     sigma : float or array_like, shape (N,)
-        Uncertainties, in the units of y. They only set the scaling of the columns, which has no
-        effect on the fit because the priors are flat.
+        Uncertainties, in the units of y. They set the weights used to scale and centre the
+        columns, which has no effect on the periodogram because the priors are flat.
     knot_hours : float, default 6.0
         Largest knot spacing, in hours. Each segment is cut into the fewest equal intervals no
         longer than this.
@@ -260,18 +260,21 @@ def spline_basis(
     ValueError
         If a segment is too short for its knots: fewer than 8 cadences, no time span, or more
         spline columns than half its cadences. Drop those cadences from ``t``, ``y``, ``sigma``
-        and any other basis, or change ``gap`` or ``knot_hours``.
+        and any other basis, or change ``gap`` or ``knot_hours``. Also if holes or repeated
+        times inside a segment make its spline columns linearly dependent.
 
     Notes
     -----
-    Columns are zero outside their segment and scaled to weighted unit RMS (not centred). The
-    splines of a segment sum to one there, so with ``fit_mean=True`` the first column of the
-    first segment is left out (the fitted mean plays its part); with ``fit_mean=False`` every
-    column is kept and the splines carry the mean.
+    Columns are scaled to weighted unit RMS. The splines of a segment sum to one there, so with
+    ``fit_mean=True`` the first column of the first segment is left out (the fitted mean plays
+    its part) and the columns are centred on their weighted means, as in :func:`ramp_basis`;
+    with ``fit_mean=False`` every column is kept, not centred, zero outside its segment, and the
+    splines carry the mean.
 
-    The splines absorb slow signal as well as slow trends. Do not use this basis for stars that
-    oscillate below about 60 micro-Hz; with the default knots, sensitivity below about
-    25 micro-Hz is lost.
+    The splines absorb slow signal as well as slow trends. With the default ``knot_hours=6``, do
+    not use this basis for stars that oscillate below about 60 micro-Hz; sensitivity below about
+    25 micro-Hz is lost. Both limits move up in frequency in proportion as ``knot_hours`` is
+    reduced.
 
     Examples
     --------
@@ -304,10 +307,28 @@ def spline_basis(
         knots = np.linspace(x[0], x[-1], n_int + 1)
         knots = np.r_[[knots[0]] * 3, knots, [knots[-1]] * 3]
         design = BSpline.design_matrix(x, knots, 3).toarray()
-        for j in range(1 if fit_mean and si == 0 else 0, n_col):
+        block: dict[int, np.ndarray] = {}
+        for j in range(n_col):
             v = np.zeros(n, dtype=float)
             v[a:b] = design[:, j]
             col = _standardise(v, p, fit_mean=False)  # None: no cadence under this spline
+            if col is not None:
+                block[j] = col
+        # Holes or repeated times inside a segment can leave nonzero but dependent columns. The
+        # fit factorises A^T C^-1 A, which squares the condition number, hence sqrt(eps).
+        unit = np.column_stack(list(block.values()))[a:b] * np.sqrt(p[a:b])[:, None]
+        s = np.linalg.svd(unit, compute_uv=False)
+        if s[-1] <= s[0] * np.sqrt(np.finfo(float).eps):
+            raise ValueError(
+                f"segment {si} (cadences {a}:{b}) has holes or repeated times that leave its "
+                f"splines with knots every {knot_hours:g} h linearly dependent; lower gap to "
+                "split at the holes, drop the isolated cadences, or raise knot_hours"
+            )
+        for j, col in block.items():
+            if fit_mean:
+                if si == 0 and j == 0:
+                    continue                          # the fitted mean plays its part
+                col = _standardise(col, p, fit_mean)  # centred, as in ramp_basis
             if col is not None:
                 cols.append(col)
                 labels.append(f"spline:seg{si}:{j}")

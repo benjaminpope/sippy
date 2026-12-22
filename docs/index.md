@@ -145,8 +145,10 @@ Use no high-pass filter first and no ramp basis. The knots are at most 6 hours a
 segment between gaps, and the splines have flat priors. A segment too short for its knots raises an
 error: drop those cadences.
 
-**Warning:** do not use this for stars that oscillate below about 60 µHz, because the splines remove
-that signal. Sensitivity below about 25 µHz is lost.
+**Warning:** with the default `knot_hours=6.0`, do not use this for stars that oscillate below about
+60 µHz, because the splines remove that signal. Sensitivity below about 25 µHz is lost. Shorter
+knot spacings move both limits up in frequency, in proportion to `1 / knot_hours`, and so do short
+segments, whose knots are closer than `knot_hours`.
 
 ## Smoothing basis vectors
 
