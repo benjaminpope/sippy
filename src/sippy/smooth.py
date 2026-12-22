@@ -2,22 +2,26 @@
 
 Co-trending vectors carry cadence-to-cadence noise of their own. On very bright stars with large
 slow systematics, large fitted coefficients can inject that noise into the fit at every frequency.
-:func:`smooth_basis` replaces each column, within each gap-free segment, by a local least-squares
+`smooth_basis` replaces each column, within each gap-free segment, by a local least-squares
 polynomial of order ``polyorder`` over a window of ``w`` cadences (scipy's ``savgol_filter`` with
 ``mode="interp"``):
 
-    w = round(window_hours / 24 / dt), made odd, with dt the median positive step of ``t``
+```text
+w = round(window_hours / 24 / dt), made odd, with dt the median positive step of t
+```
 
 so the smoothed vectors keep only variations slower than about the window (3 h: below roughly
 90 micro-Hz). They then no longer model, or absorb, anything faster. Smoothing is opt-in and is not
-uniformly better; see the README.
+uniformly better; see "Choosing a basis" in the documentation.
 
-Units: ``t`` in days (as in :mod:`sippy.ramps`); ``window_hours`` in hours; ``gap`` in days.
+Units: ``t`` in days (as in `sippy.ramps`); ``window_hours`` in hours; ``gap`` in days.
 
-Typical use::
+Typical use:
 
-    smooth = sippy.smooth_basis(t_days, cbv)            # same scale as cbv
-    pg = sippy.periodogram(t_days, y, sigma, freqs_cpd, basis=smooth, Lambda=lam)
+```python
+smooth = sippy.smooth_basis(t_days, cbv)            # same scale as cbv
+pg = sippy.periodogram(t_days, y, sigma, freqs_cpd, basis=smooth, Lambda=lam)
+```
 """
 from __future__ import annotations
 
@@ -82,10 +86,10 @@ def smooth_basis(
         Window length in hours, converted to cadences with the median positive step of ``t``
         and made odd. It must come to more than ``polyorder`` cadences.
     polyorder : int, default 2
-        Order of the local polynomial (:func:`scipy.signal.savgol_filter`, ``mode="interp"``).
+        Order of the local polynomial (`scipy.signal.savgol_filter`, ``mode="interp"``).
     gap : float, default 0.15
         Only steps longer than this (days) split the series into segments, as in
-        :func:`sippy.split_segments`; shorter gaps lie inside a segment and are filtered across
+        `sippy.split_segments`; shorter gaps lie inside a segment and are filtered across
         as if the cadences were adjacent. A segment of ``polyorder`` cadences or fewer (after
         rounding down to an odd length) is left unchanged; a short one gets a shorter window.
     standardise : bool, default False
@@ -96,7 +100,7 @@ def smooth_basis(
 
     Returns
     -------
-    numpy.ndarray, shape of ``vectors``
+    numpy.ndarray, same shape as vectors
         The smoothed vectors, float64, in the units of ``vectors`` (unless ``standardise``).
 
     Examples

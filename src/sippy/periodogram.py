@@ -5,21 +5,25 @@ sippy) give ``freqs`` in cycles per day; to work in micro-Hz, divide a micro-Hz 
 ``1e6 / 86400 = 11.574`` (or give ``t`` in seconds and ``freqs`` in Hz). ``y``, ``sigma`` and the
 returned amplitudes share one flux unit.
 
-Model, at each test frequency nu (names in brackets are the variables in the code)::
+Model, at each test frequency nu (names in brackets are the variables in the code):
 
-    y = H a + A w + n
-    H = [cos 2 pi nu t, sin 2 pi nu t]       (N, 2), the test sinusoid
-    A                                        (N, K) nuisance basis [a]; a constant column is put
-                                             first when fit_mean, with a flat prior
-    w ~ N(0, Lambda)                         nuisance weights, marginalised analytically
-    n ~ N(0, C),  C = diag(sigma^2)          white noise [ci = 1 / sigma^2]
+```text
+y = H a + A w + n
+H = [cos 2 pi nu t, sin 2 pi nu t]       (N, 2), the test sinusoid
+A                                        (N, K) nuisance basis [a]; a constant column is put
+                                         first when fit_mean, with a flat prior
+w ~ N(0, Lambda)                         nuisance weights, marginalised analytically
+n ~ N(0, C),  C = diag(sigma^2)          white noise [ci = 1 / sigma^2]
+```
 
-Marginalising w gives noise covariance K = C + A Lambda A^T, inverted with the Woodbury identity::
+Marginalising w gives noise covariance K = C + A Lambda A^T, inverted with the Woodbury identity:
 
-    B = Lambda^-1 + A^T C^-1 A = L L^T                     [chol = L]
-    K^-1 = C^-1 - C^-1 A B^-1 A^T C^-1
-    G = H^T K^-1 H  (2x2),   g = H^T K^-1 y                [G, g]
-    a_hat = G^-1 g,   cov = G^-1,   z = a_hat^T G a_hat
+```text
+B = Lambda^-1 + A^T C^-1 A = L L^T                     [chol = L]
+K^-1 = C^-1 - C^-1 A B^-1 A^T C^-1
+G = H^T K^-1 H  (2x2),   g = H^T K^-1 y                [G, g]
+a_hat = G^-1 g,   cov = G^-1,   z = a_hat^T G a_hat
+```
 
 ``z`` is the Delta chi^2 of adding the sinusoid (chi^2 with 2 dof under the null). A flat prior
 on a column (``Lambda`` entry ``inf``, or ``Lambda=None`` for all columns, the Angus,
@@ -169,7 +173,7 @@ def _as_freqs(freqs) -> np.ndarray:
 # ----------------------------------------------------------------------------- public API
 @dataclass
 class Periodogram:
-    """Result of :func:`periodogram`: one entry per test frequency.
+    """Result of `periodogram`: one entry per test frequency.
 
     The fitted sinusoid at each frequency is
     ``a_hat[:, 0] cos(2 pi freq t) + a_hat[:, 1] sin(2 pi freq t)
@@ -206,12 +210,12 @@ def periodogram(t, y, sigma, freqs, basis=None, Lambda=None, fit_mean=True, chun
         Test frequencies in cycles per unit of ``t`` (cycles/day for ``t`` in days;
         micro-Hz / 11.574 = cycles/day). A frequency of 0 has no sine term and gives NaN.
     basis : array_like, shape (N, K) or (N,), optional
-        Nuisance vectors, e.g. ``Basis.vectors``, SPOC CBVs from :func:`sippy.load_spoc_cbvs`
-        or ``A`` from :func:`sippy.combine_bases`. None (default): no basis.
+        Nuisance vectors, e.g. ``Basis.vectors``, SPOC CBVs from `sippy.load_spoc_cbvs`
+        or ``A`` from `sippy.combine_bases`. None (default): no basis.
     Lambda : None or array_like, shape (K,) or (K, K), optional
         Prior on the basis weights. None (default): flat (unconstrained) on every column. A
         (K,) vector of variances in units of y^2 (``inf`` = flat for that column), e.g. from
-        :func:`lambda_from_coefficients` or :func:`sippy.combine_bases`; or a (K, K) covariance.
+        `lambda_from_coefficients` or `sippy.combine_bases`; or a (K, K) covariance.
     fit_mean : bool, default True
         Also fit a free constant (almost always wanted).
     chunk : int, default 128
@@ -246,7 +250,7 @@ def systematics_curve(t, y, sigma, basis, Lambda=None, fit_mean=True, include_me
     Parameters
     ----------
     t, y, sigma, basis, Lambda, fit_mean
-        As in :func:`periodogram`; ``basis`` is required here.
+        As in `periodogram`; ``basis`` is required here.
     include_mean : bool, default False
         Add the fitted constant back to the curve.
 
@@ -289,7 +293,7 @@ def lambda_from_coefficients(coeffs, robust=True, center="zero", floor=1e-12) ->
         Use ``(1.4826 MAD)^2``, so a few unusual stars do not inflate it. False gives the mean
         square (``center='zero'``) or the variance (``center='median'``, about the mean).
     center : {'zero', 'median'}, default 'zero'
-        'zero' measures spread about zero, matching the zero-mean prior of :func:`periodogram`
+        'zero' measures spread about zero, matching the zero-mean prior of `periodogram`
         (the MAD becomes the median of ``|c|``); 'median' measures it about each column's
         median.
     floor : float, default 1e-12
@@ -323,7 +327,7 @@ def lambda_from_coefficients(coeffs, robust=True, center="zero", floor=1e-12) ->
 
 @dataclass
 class NullCalibration:
-    """Result of :func:`calibrate_null`: the statistic for pure noise through the same operator."""
+    """Result of `calibrate_null`: the statistic for pure noise through the same operator."""
     freq: np.ndarray           # (F,) as given
     z: np.ndarray              # (n_sim, F) Delta chi^2 of each noise draw
     amp2: np.ndarray           # (n_sim, F) amplitude^2 of each noise draw, units of y^2
@@ -357,7 +361,7 @@ def calibrate_null(t, sigma, freqs, basis=None, Lambda=None, fit_mean=True, n_si
     Parameters
     ----------
     t, sigma, freqs, basis, Lambda, fit_mean, chunk
-        As in :func:`periodogram`.
+        As in `periodogram`.
     n_sim : int, default 500
         Number of simulated light curves.
     sampler : callable, optional
@@ -375,7 +379,7 @@ def calibrate_null(t, sigma, freqs, basis=None, Lambda=None, fit_mean=True, n_si
     -----
     ``psd_scale = N dt / 2`` with ``dt`` the median cadence (in the units of ``t``) is the
     one-sided density convention for white noise with a flat-mean fit; with a basis the operator
-    is not unitary, so look at :meth:`NullCalibration.noise_amp2` for the actual floor.
+    is not unitary, so look at `NullCalibration.noise_amp2` for the actual floor.
 
     Examples
     --------

@@ -2,26 +2,30 @@
 periodogram fitting.
 
 After a data gap (downlink, safe mode, sector boundary), space-telescope light curves often jump
-and relax roughly exponentially over ~0.1--2 days. :func:`ramp_basis` builds, for each segment
+and relax roughly exponentially over ~0.1 to 2 days. `ramp_basis` builds, for each segment
 between gaps, decaying exponential columns ``exp(-(t - t_start) / tau)`` and a step-offset
-indicator, standardised with weights ``p = (1 / sigma^2) / sum(1 / sigma^2)``::
+indicator, standardised with weights ``p = (1 / sigma^2) / sum(1 / sigma^2)``:
 
-    column = (v - sum(p v)) / sqrt(sum(p (v - sum(p v))^2))     (fit_mean=True: centred)
-    column = v / sqrt(sum(p v^2))                               (fit_mean=False: not centred)
+```text
+column = (v - sum(p v)) / sqrt(sum(p (v - sum(p v))^2))     (fit_mean=True: centred)
+column = v / sqrt(sum(p v^2))                               (fit_mean=False: not centred)
+```
 
 Each column has prior variance ``Lambda = 1 / (l2 * sum(1 / sigma^2))``, in units of y^2
 (``l2_exp`` for ramps, ``l2_offset`` for offsets): a ridge penalty scaled to the data precision.
 
 Units: ``t``, ``gap`` and ``taus`` are in **days**, so the ``freqs`` you then pass to
-:func:`sippy.periodogram` are in **cycles per day**. Typical use::
+`sippy.periodogram` are in **cycles per day**. Typical use:
 
-    ramp = sippy.ramp_basis(t_days, sigma)
-    A, lam = sippy.combine_bases(basis.vectors, cbv_lambda, ramp)
-    pg = sippy.periodogram(t_days, y, sigma, freqs_cpd, basis=A, Lambda=lam)
+```python
+ramp = sippy.ramp_basis(t_days, sigma)
+A, lam = sippy.combine_bases(basis.vectors, cbv_lambda, ramp)
+pg = sippy.periodogram(t_days, y, sigma, freqs_cpd, basis=A, Lambda=lam)
+```
 
 The ramps are then marginalised jointly with each test sinusoid rather than subtracted first.
 
-:func:`spline_basis` builds the alternative for slow trends: cubic B-splines in each segment
+`spline_basis` builds the alternative for slow trends: cubic B-splines in each segment
 between gaps, with flat priors, combined with other vectors in the same way.
 """
 from __future__ import annotations
@@ -50,10 +54,10 @@ GIANT_TAUS: tuple[float, ...] = (0.08, 0.25)               # days
 
 @dataclass(frozen=True)
 class RampBasis:
-    """Result of :func:`ramp_basis`: standardised columns and their diagonal prior variances.
+    """Result of `ramp_basis`: standardised columns and their diagonal prior variances.
 
-    Pass it to :func:`combine_bases`, or use ``vectors`` and ``Lambda`` directly as ``basis``
-    and ``Lambda`` in :func:`sippy.periodogram`.
+    Pass it to `combine_bases`, or use ``vectors`` and ``Lambda`` directly as ``basis``
+    and ``Lambda`` in `sippy.periodogram`.
     """
     vectors: np.ndarray                     # (N, K) standardised columns
     Lambda: np.ndarray                      # (K,) prior variances, units of y**2, all finite
@@ -133,7 +137,7 @@ def ramp_basis(
         Ridge strengths of the ramp and offset columns (defaults 1e-3 and 1e-6); the prior
         variance is ``1 / (l2 * sum(1 / sigma^2))``.
     fit_mean : bool, default True
-        Must equal the ``fit_mean`` you pass to :func:`sippy.periodogram`.
+        Must equal the ``fit_mean`` you pass to `sippy.periodogram`.
     max_tau_fraction : float, default 0.4
         A ramp is used only if ``tau <= max_tau_fraction * segment duration``.
     min_points : int, default 10
@@ -221,8 +225,8 @@ def ramp_basis(
 
 
 class SplineBasis(RampBasis):
-    """Result of :func:`spline_basis`. It has the fields of :class:`RampBasis`, so
-    :func:`combine_bases` takes it in the same way; every ``Lambda`` entry is ``inf`` (flat)."""
+    """Result of `spline_basis`. It has the fields of `RampBasis`, so
+    `combine_bases` takes it in the same way; every ``Lambda`` entry is ``inf`` (flat)."""
 
 
 def spline_basis(
@@ -248,7 +252,7 @@ def spline_basis(
     gap : float, default 0.15
         A step in ``t`` longer than this (days) starts a new segment.
     fit_mean : bool, default True
-        Must equal the ``fit_mean`` you pass to :func:`sippy.periodogram`.
+        Must equal the ``fit_mean`` you pass to `sippy.periodogram`.
 
     Returns
     -------
@@ -267,7 +271,7 @@ def spline_basis(
     -----
     Columns are scaled to weighted unit RMS. The splines of a segment sum to one there, so with
     ``fit_mean=True`` the first column of the first segment is left out (the fitted mean plays
-    its part) and the columns are centred on their weighted means, as in :func:`ramp_basis`;
+    its part) and the columns are centred on their weighted means, as in `ramp_basis`;
     with ``fit_mean=False`` every column is kept, not centred, zero outside its segment, and the
     splines carry the mean.
 
@@ -342,7 +346,7 @@ def spline_basis(
 
 
 def combine_bases(basis, Lambda, ramp: RampBasis) -> tuple[np.ndarray, np.ndarray]:
-    """Append a :class:`RampBasis` to an existing basis, for :func:`sippy.periodogram`.
+    """Append a `RampBasis` or `SplineBasis` to an existing basis, for `sippy.periodogram`.
 
     Parameters
     ----------
@@ -351,13 +355,13 @@ def combine_bases(basis, Lambda, ramp: RampBasis) -> tuple[np.ndarray, np.ndarra
     Lambda : None or array_like, shape (K0,)
         Its prior: None for flat (``inf``) on all K0 columns, or variances in units of y^2. A
         (K0, K0) covariance raises ``NotImplementedError``.
-    ramp : RampBasis
-        From :func:`ramp_basis`.
+    ramp : RampBasis or SplineBasis
+        From `ramp_basis` or `spline_basis`.
 
     Returns
     -------
     A : numpy.ndarray, shape (N, K0 + K)
-        Combined basis, the ramp columns last.
+        Combined basis, the columns of ``ramp`` last.
     lam : numpy.ndarray, shape (K0 + K,)
         Combined prior variances.
 
