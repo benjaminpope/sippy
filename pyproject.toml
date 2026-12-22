@@ -7,6 +7,8 @@ name = "sippy-astro"
 version = "0.0.1"
 description = "Periodogram of a light curve, fitted together with a basis of systematics"
 requires-python = ">=3.12"
+license = { file = "LICENSE" }
+classifiers = ["License :: OSI Approved :: GNU General Public License v3 (GPLv3)"]
 dependencies = ["jax", "numpy", "scipy", "astropy"]
 
 [project.optional-dependencies]

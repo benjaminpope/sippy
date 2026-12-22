@@ -16,10 +16,6 @@ white noise is modelled), or to join several sectors. It does not fit oscillatio
 
 ## Install
 
-The repository is private, so first ask Ben Pope for access and sign in to GitHub: run
-`gh auth login` ([GitHub CLI](https://cli.github.com)) and choose HTTPS, or use an SSH key and put
-`git+ssh://git@github.com/benjaminpope/sippy.git` in place of the `git+https` address below. Then:
-
 ```bash
 pip install "sippy-astro @ git+https://github.com/benjaminpope/sippy.git"
 ```
@@ -110,4 +106,5 @@ shows which you need. If `spline_basis` says a stretch of data is too short, dro
 * [Method](method.md): equations and tests on real data
 * [Development](development.md): tests and building these pages
 
-This is a first version (0.0.1): names and defaults may change.
+This is a first version (0.0.1): names and defaults may change. sippy is free software under the
+GNU General Public License version 3 ([LICENSE](https://github.com/benjaminpope/sippy/blob/main/LICENSE)).
