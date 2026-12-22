@@ -39,15 +39,19 @@ neither a peak nor its absence means much.
 
 ## Splines for slow trends
 
+The code on this page carries on from
+[From a light curve to a power spectrum](index.md#from-a-light-curve-to-a-power-spectrum), which sets
+`t`, `y`, `sigma`, `f_uhz` and the co-trending vectors `cbv`. Run that first.
+
 To remove slow trends inside the fit, combine `spline_basis` with the **raw** co-trending vectors:
 
 ```python
 spline = sippy.spline_basis(t, sigma, knot_hours=6.0)     # t in days
-A, lam = sippy.combine_bases(cbv_vectors, None, spline)   # raw vectors, shape (N, K)
+A, lam = sippy.combine_bases(cbv, None, spline)           # raw vectors, shape (N, K)
 pg = sippy.periodogram(t, y, sigma, f_uhz / 11.574, basis=A, Lambda=lam)   # f_uhz in µHz
 ```
 
-`cbv_vectors` has one row per cadence. Drop cadences where it is `NaN` first
+`cbv` has one row per cadence. With your own data, first drop cadences where it is `NaN`
 (`sippy.spoc.valid_cadences` gives the mask).
 
 Use no high-pass filter first and no ramp basis. The knots (where the pieces of a spline join) are
@@ -59,9 +63,6 @@ too short for its knots raises an error: drop those cadences.
 knot spacings move both limits up in frequency, in proportion to `1 / knot_hours`, and so do short
 segments, whose knots are closer than `knot_hours`.
 
-For a complete script, from reading the light curve to the plot, see
-[From a light curve to a power spectrum](index.md#from-a-light-curve-to-a-power-spectrum).
-
 ## Ramps after data gaps
 
 After a gap in the data (a downlink or a safe mode), the flux from a space telescope often jumps and
@@ -70,7 +71,7 @@ exponentials in each stretch of data between gaps:
 
 ```python
 ramp = sippy.ramp_basis(t, sigma)        # t in days; for a giant add taus=sippy.GIANT_TAUS
-A, lam = sippy.combine_bases(cbv_vectors, None, ramp)
+A, lam = sippy.combine_bases(cbv, None, ramp)
 pg = sippy.periodogram(t, y, sigma, f_uhz / 11.574, basis=A, Lambda=lam)   # f_uhz in µHz
 ```
 
@@ -85,8 +86,8 @@ that noise can get into the fit at every frequency. `smooth_basis` smooths the v
 nothing does this unless you ask.
 
 ```python
-smooth = sippy.smooth_basis(t, cbv_vectors)     # t in days, cbv_vectors of shape (N, K)
-pg = sippy.periodogram(t, y, sigma, freqs, basis=smooth)
+smooth = sippy.smooth_basis(t, cbv)             # t in days
+pg = sippy.periodogram(t, y, sigma, f_uhz / 11.574, basis=smooth)
 ```
 
 Smoothed vectors keep only variations slower than about 3 hours (below about 97 µHz). So they add

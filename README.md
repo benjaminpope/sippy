@@ -95,7 +95,9 @@ shows which you need. If `spline_basis` says a stretch of data is too short, dro
   nor its absence says much.
 * `sippy.calibrate_null(t, sigma, f_uhz / 11.574, basis=A, Lambda=lam)` simulates white noise, and
   its `.fap_level(0.01, max_over_freq=True)` is the `z` that such noise exceeds anywhere in your
-  frequency range only 1% of the time (granulation and other slow noise are not included).
+  frequency range only 1% of the time. This level is for white noise only, so granulation and
+  leftover trends can exceed it, and a broad hump of oscillations can be real without any single
+  peak above it.
 
 ## More
 
