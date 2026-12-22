@@ -34,7 +34,19 @@ or smoothed vectors.
 
 ## Install
 
-The repository is private for now. With access to it:
+The repository is private, so first ask Ben Pope for access and sign in to GitHub: run
+`gh auth login` ([GitHub CLI](https://cli.github.com)) and choose HTTPS, or use an SSH key and put
+`git+ssh://git@github.com/benjaminpope/sippy.git` in place of the `git+https` address below. Then:
+
+```bash
+pip install "sippy-astro @ git+https://github.com/benjaminpope/sippy.git"
+```
+
+The package is called `sippy-astro`, but in Python you still write `import sippy`.
+
+Do **not** run `pip install sippy`: it installs an unrelated package.
+
+If you want to change the code, clone the repository and install your copy in editable mode instead:
 
 ```bash
 git clone https://github.com/benjaminpope/sippy.git
