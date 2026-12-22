@@ -1,4 +1,5 @@
-"""Gap-anchored exponential ramps and segment offsets, as a basis for joint periodogram fitting.
+"""Gap-anchored exponential ramps, segment offsets and per-segment splines, as bases for joint
+periodogram fitting.
 
 After a data gap (downlink, safe mode, sector boundary), space-telescope light curves often jump
 and relax roughly exponentially over ~0.1--2 days. :func:`ramp_basis` builds, for each segment
@@ -19,12 +20,16 @@ Units: ``t``, ``gap`` and ``taus`` are in **days**, so the ``freqs`` you then pa
     pg = sippy.periodogram(t_days, y, sigma, freqs_cpd, basis=A, Lambda=lam)
 
 The ramps are then marginalised jointly with each test sinusoid rather than subtracted first.
+
+:func:`spline_basis` builds the alternative for slow trends: cubic B-splines in each segment
+between gaps, with flat priors, combined with other vectors in the same way.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.interpolate import BSpline
 
 from ._util import as_basis, as_sigma, as_times, check_positive, short_repr
 
@@ -34,6 +39,8 @@ __all__ = [
     "RampBasis",
     "split_segments",
     "ramp_basis",
+    "SplineBasis",
+    "spline_basis",
     "combine_bases",
 ]
 
@@ -208,6 +215,127 @@ def ramp_basis(
     return RampBasis(
         vectors=np.column_stack(cols),
         Lambda=np.asarray(lams, dtype=float),
+        labels=tuple(labels),
+        segments=segs,
+    )
+
+
+class SplineBasis(RampBasis):
+    """Result of :func:`spline_basis`. It has the fields of :class:`RampBasis`, so
+    :func:`combine_bases` takes it in the same way; every ``Lambda`` entry is ``inf`` (flat)."""
+
+
+def spline_basis(
+    t,
+    sigma,
+    *,
+    knot_hours: float = 6.0,
+    gap: float = 0.15,
+    fit_mean: bool = True,
+) -> SplineBasis:
+    """Cubic B-spline basis for slow trends, one spline per segment between gaps, flat priors.
+
+    Parameters
+    ----------
+    t : array_like, shape (N,)
+        Sorted times in days.
+    sigma : float or array_like, shape (N,)
+        Uncertainties, in the units of y. They set the weights used to scale and centre the
+        columns, which has no effect on the periodogram because the priors are flat.
+    knot_hours : float, default 6.0
+        Largest knot spacing, in hours. Each segment is cut into the fewest equal intervals no
+        longer than this.
+    gap : float, default 0.15
+        A step in ``t`` longer than this (days) starts a new segment.
+    fit_mean : bool, default True
+        Must equal the ``fit_mean`` you pass to :func:`sippy.periodogram`.
+
+    Returns
+    -------
+    SplineBasis
+        ``vectors`` (N, K), ``Lambda`` (K,) all ``inf``, ``labels`` and ``segments``.
+
+    Raises
+    ------
+    ValueError
+        If a segment is too short for its knots: fewer than 8 cadences, no time span, or more
+        spline columns than half its cadences. Drop those cadences from ``t``, ``y``, ``sigma``
+        and any other basis, or change ``gap`` or ``knot_hours``. Also if holes or repeated
+        times inside a segment make its spline columns linearly dependent.
+
+    Notes
+    -----
+    Columns are scaled to weighted unit RMS. The splines of a segment sum to one there, so with
+    ``fit_mean=True`` the first column of the first segment is left out (the fitted mean plays
+    its part) and the columns are centred on their weighted means, as in :func:`ramp_basis`;
+    with ``fit_mean=False`` every column is kept, not centred, zero outside its segment, and the
+    splines carry the mean.
+
+    The splines absorb slow signal as well as slow trends. With the default ``knot_hours=6``, do
+    not use this basis for stars that oscillate below about 60 micro-Hz; sensitivity below about
+    25 micro-Hz is lost. Both limits move up in frequency in proportion as ``knot_hours`` is
+    reduced.
+
+    Examples
+    --------
+    >>> spline = sippy.spline_basis(t_days, sigma)
+    >>> A, lam = sippy.combine_bases(cbv_vectors, None, spline)
+    >>> pg = sippy.periodogram(t_days, y, sigma, freqs_cpd, basis=A, Lambda=lam)
+    """
+    t_arr = as_times(t, require_sorted=True)
+    sigma_arr = as_sigma(sigma, t_arr)
+    check_positive("knot_hours", knot_hours)
+
+    segs = tuple(split_segments(t_arr, gap=gap))
+    n = t_arr.size
+    w = 1.0 / (sigma_arr ** 2)
+    p = w / float(np.sum(w)) if n else w
+
+    cols: list[np.ndarray] = []
+    labels: list[str] = []
+    for si, (a, b) in enumerate(segs):
+        x = t_arr[a:b]
+        duration = float(x[-1] - x[0])
+        n_int = max(1, int(np.ceil(duration / (float(knot_hours) / 24.0))))
+        n_col = n_int + 3                             # cubic: one column per interval, plus 3
+        if b - a < 8 or duration <= 0.0 or n_col > (b - a) // 2:
+            raise ValueError(
+                f"segment {si} (cadences {a}:{b}, {b - a} points, {duration:.4g} d) is too short "
+                f"for a cubic spline with knots every {knot_hours:g} h; drop those cadences from "
+                "t, y, sigma and any other basis, or change gap or knot_hours"
+            )
+        knots = np.linspace(x[0], x[-1], n_int + 1)
+        knots = np.r_[[knots[0]] * 3, knots, [knots[-1]] * 3]
+        design = BSpline.design_matrix(x, knots, 3).toarray()
+        block: dict[int, np.ndarray] = {}
+        for j in range(n_col):
+            v = np.zeros(n, dtype=float)
+            v[a:b] = design[:, j]
+            col = _standardise(v, p, fit_mean=False)  # None: no cadence under this spline
+            if col is not None:
+                block[j] = col
+        # Holes or repeated times inside a segment can leave nonzero but dependent columns. The
+        # fit factorises A^T C^-1 A, which squares the condition number, hence sqrt(eps).
+        unit = np.column_stack(list(block.values()))[a:b] * np.sqrt(p[a:b])[:, None]
+        s = np.linalg.svd(unit, compute_uv=False)
+        if s[-1] <= s[0] * np.sqrt(np.finfo(float).eps):
+            raise ValueError(
+                f"segment {si} (cadences {a}:{b}) has holes or repeated times that leave its "
+                f"splines with knots every {knot_hours:g} h linearly dependent; lower gap to "
+                "split at the holes, drop the isolated cadences, or raise knot_hours"
+            )
+        for j, col in block.items():
+            if fit_mean:
+                if si == 0 and j == 0:
+                    continue                          # the fitted mean plays its part
+                col = _standardise(col, p, fit_mean)  # centred, as in ramp_basis
+            if col is not None:
+                cols.append(col)
+                labels.append(f"spline:seg{si}:{j}")
+
+    return SplineBasis(
+        vectors=np.column_stack(cols) if cols else np.zeros((n, 0), dtype=float),
+        Lambda=np.full(len(cols), np.inf),
         labels=tuple(labels),
         segments=segs,
     )

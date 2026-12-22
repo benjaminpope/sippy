@@ -19,7 +19,7 @@ are imported from their modules. Importing `sippy` turns on 64-bit floats in JAX
         - systematics_curve
         - lambda_from_coefficients
 
-## Ramps after data gaps
+## Ramps and splines
 
 ::: sippy.ramps
     options:
@@ -28,6 +28,8 @@ are imported from their modules. Importing `sippy` turns on 64-bit floats in JAX
       members:
         - ramp_basis
         - RampBasis
+        - spline_basis
+        - SplineBasis
         - combine_bases
         - split_segments
         - DWARF_TAUS
