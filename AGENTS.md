@@ -7,12 +7,11 @@ needed if you do not already have a light curve.
 ## Using it on a star
 
 ```bash
-pip install "sippy-astro @ git+https://github.com/benjaminpope/sippy.git" lightkurve matplotlib
+pip install sippy-astro lightkurve matplotlib
 ```
 
-Never `pip install sippy` (an unrelated package), and do not install `mundey`, `tessbkgd` or
-`halophot` from PyPI (old versions). The [README](README.md) says how to get the CBV (co-trending
-vector) file.
+Never `pip install sippy`: it is an unrelated package. The [README](README.md) says how to get the
+CBV (co-trending vector) file.
 
 ```python
 import lightkurve as lk, numpy as np, sippy

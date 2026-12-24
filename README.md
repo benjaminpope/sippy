@@ -20,7 +20,7 @@ white noise is modelled), or to join several sectors. It does not fit oscillatio
 ## Install
 
 ```bash
-pip install "sippy-astro @ git+https://github.com/benjaminpope/sippy.git"
+pip install sippy-astro
 ```
 
 The package is called `sippy-astro`, but in Python you write `import sippy`.

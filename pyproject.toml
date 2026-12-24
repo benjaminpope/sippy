@@ -1,15 +1,19 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-fancy-pypi-readme>=24.1"]
 build-backend = "hatchling.build"
 
 [project]
 name = "sippy-astro"
 version = "0.0.1"
+dynamic = ["readme"]
 description = "Periodogram of a light curve, fitted together with a basis of systematics"
 requires-python = ">=3.12"
 license = { file = "LICENSE" }
 classifiers = ["License :: OSI Approved :: GNU General Public License v3 (GPLv3)"]
 dependencies = ["jax", "numpy", "scipy", "astropy"]
+
+[project.urls]
+Homepage = "https://github.com/benjaminpope/sippy"
 
 [project.optional-dependencies]
 test = ["pytest"]
@@ -31,3 +35,18 @@ packages = ["src/sippy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+
+# PyPI shows the README on its own page, where relative links do not work. When the
+# package is built, these rules point the pictures and links at this version on GitHub.
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+fragments = [{ path = "README.md" }]
+substitutions = [
+    # Pictures
+    { pattern = '(!\[[^\]]*\])\(/?(?!https?:)([^)\s]+)\)', replacement = '\1(https://raw.githubusercontent.com/benjaminpope/sippy/v$HFPR_VERSION/\2)' },
+    # Links to a heading in the README
+    { pattern = '\]\(#([^)\s]+)\)', replacement = '](https://github.com/benjaminpope/sippy/blob/v$HFPR_VERSION/README.md#\1)' },
+    # Links to other files
+    { pattern = '\]\(/?(?!https?:)([^)\s]+)\)', replacement = '](https://github.com/benjaminpope/sippy/blob/v$HFPR_VERSION/\1)' },
+]
