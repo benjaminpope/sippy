@@ -2,7 +2,7 @@
 
 * ``docs/index.md`` from ``README.md`` (links to ``docs/*.md`` become links
   between pages; other relative links point at the file on GitHub).
-* ``docs/example.md``, ``docs/nu_indi.md`` and their figures in
+* ``docs/example.md``, ``docs/nu_indi.md``, ``docs/nu_indi_tests.md`` and their figures in
   ``docs/generated/`` from the executed notebooks in ``docs/notebooks/``.
 
 A slimmed-down port of virgil's ``scripts/sync_tutorial_docs.py``. It does
@@ -11,8 +11,8 @@ not execute the notebooks: run one first, e.g.
     jupyter execute --inplace docs/notebooks/example.ipynb
     python docs/scripts/sync_docs.py
 
-``nu_indi.ipynb`` downloads TESS data from MAST when it is executed
-(needs ``astroquery``), so it is run by hand and committed with its outputs.
+``nu_indi.ipynb`` and ``nu_indi_tests.ipynb`` use TESS data from MAST, so they need the
+network and are run by hand and committed with their outputs.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ REPO_FILE_URL = "https://github.com/benjaminpope/sippy/blob/main/"
 NOTEBOOKS = {
     "docs/notebooks/example.ipynb": "docs/example.md",
     "docs/notebooks/nu_indi.ipynb": "docs/nu_indi.md",
+    "docs/notebooks/nu_indi_tests.ipynb": "docs/nu_indi_tests.md",
 }
 
 _ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
@@ -81,7 +82,7 @@ def render_notebook(nb_rel: str) -> str:
 def render_landing_page(readme: str) -> str:
     def link(m: re.Match) -> str:
         target = m.group(1)
-        if target.startswith("docs/") and target.split("#")[0].endswith(".md"):
+        if target.startswith("docs/") and target.split("#")[0].endswith((".md", ".png")):
             return f"]({target[len('docs/'):]})"
         return f"]({REPO_FILE_URL}{target})"
 
