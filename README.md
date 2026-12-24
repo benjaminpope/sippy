@@ -1,16 +1,20 @@
 # sippy
 
-sippy computes the power spectrum of a light curve while fitting its systematics (such as trends
-shared with other stars on the CCD) at the same time. Nothing is subtracted first, so cleaning
-cannot quietly remove real oscillations. The result is a spectrum, not a corrected light curve.
-It was written for halo photometry of very bright TESS stars.
+sippy computes the power spectrum of a light curve while fitting its systematics (trends that come
+from the spacecraft and not from the star) at the same time. Nothing is subtracted first, so
+cleaning cannot quietly remove real oscillations. The result is a spectrum, not a corrected light
+curve.
 
-## When to use it
+![Power against frequency for ν Indi from 200 to 450 µHz: sharp oscillation peaks at the published mode frequencies, with lower noise between them for sippy than for a plain Lomb-Scargle spectrum](docs/images/nu_indi_modes.png)
 
-**Use it** when you have a light curve with error bars, and time series that describe its
-systematics, such as the TESS co-trending vectors.
+*The oscillations of ν Indi from one TESS sector: sippy (top) and a plain Lomb-Scargle spectrum (bottom), with five published modes marked. The tallest peak, near 338 µHz, goes off the top: it reaches 1170 ppm² (top) and 1167 ppm² (bottom).*
 
-**Do not use it** if you need a cleaned light curve, if your noise is strongly correlated (only
+sippy is the last of four steps: [mundey](https://github.com/hvidy/mundey) (calibrate the pixels),
+[tessbkgd](https://github.com/hvidy/tessbkgd) (subtract the sky),
+[halophot](https://github.com/hvidy/halophot) (light curve), then **sippy** (power spectrum). You do
+not need the first three if you already have a light curve, as in the example below.
+
+**Do not use sippy** if you need a cleaned light curve, if your noise is strongly correlated (only
 white noise is modelled), or to join several sectors. It does not fit oscillation modes.
 
 ## Install
@@ -19,93 +23,69 @@ white noise is modelled), or to join several sectors. It does not fit oscillatio
 pip install "sippy-astro @ git+https://github.com/benjaminpope/sippy.git"
 ```
 
-The package is called `sippy-astro`, but in Python you still write `import sippy`.
-Do **not** run `pip install sippy`: it installs an unrelated package.
-
-To change the code, clone the repository and install your copy in editable mode instead:
-
-```bash
-git clone https://github.com/benjaminpope/sippy.git
-cd sippy
-pip install -e .
-```
-
-It needs Python 3.12 or later, and switches JAX to 64-bit floats when imported.
+The package is called `sippy-astro`, but in Python you write `import sippy`.
+Do **not** run `pip install sippy`: it installs an unrelated package. It needs Python 3.12 or later.
 
 ## From a light curve to a power spectrum
 
-This example uses one TESS sector of ν Indi. Run `pip install lightkurve matplotlib`. Then get the
-co-trending vector (CBV) file: in the
-[sector 1 download script](https://archive.stsci.edu/missions/tess/download_scripts/sector/tesscurl_sector_1_cbv.sh),
+This uses one TESS sector of ν Indi. Also run `pip install lightkurve matplotlib`. Then get the file
+of co-trending vectors (time series of the trends that stars on the same detector share): in the
+[Sector 1 download script](https://archive.stsci.edu/missions/tess/download_scripts/sector/tesscurl_sector_1_cbv.sh),
 run the line containing `s0001-3-2` (camera 3, CCD 2) in your working folder.
 
 ```python
-import lightkurve as lk
-import matplotlib.pyplot as plt
-import numpy as np
-import sippy
-from sippy.spoc import valid_cadences
+import lightkurve as lk, matplotlib.pyplot as plt, numpy as np, sippy
 
-# SAP flux, not PDCSAP: sippy fits the systematics itself.
-search = lk.search_lightcurve("TIC 317019578", author="SPOC", exptime=120, sector=1)   # nu Indi
-lc = search.download(flux_column="sap_flux")
-t = lc.time.value                                      # days
-flux = np.asarray(lc.flux.value, dtype=float)
-
-# Drop points that are not finite, and convert to parts per million (ppm).
-ok = valid_cadences(t, flux)
-t, flux = t[ok], flux[ok]
-y = (flux / np.median(flux) - 1) * 1e6
-
-# The noise on each point, from the scatter between neighbouring points
-# (the pipeline's error bars can be too small for bright stars).
-sigma = np.full(t.size, 1.4826 * np.median(np.abs(np.diff(y))) / np.sqrt(2))
-
-# Load the co-trending vectors, and drop points that they do not cover.
+search = lk.search_lightcurve("TIC 317019578", author="SPOC", exptime=120, sector=1)  # nu Indi
+lc = search.download(flux_column="sap_flux").remove_nans()           # SAP, not PDCSAP
+t = lc.time.value                                                    # days
+y = (np.asarray(lc.flux.value, dtype=float) / np.median(lc.flux.value) - 1) * 1e6    # ppm
+sigma = 1.4826 * np.median(np.abs(np.diff(y))) / np.sqrt(2)          # noise per point, ppm
 cbv = sippy.load_spoc_cbvs("tess2018206045859-s0001-3-2-0120-s_cbv.fits", time_btjd=t)
-ok = valid_cadences(cbv)
-t, y, sigma, cbv = t[ok], y[ok], sigma[ok], cbv[ok]
-
-# Add splines with knots every 6 hours, to follow slow trends.
-spline = sippy.spline_basis(t, sigma, knot_hours=6.0)
-A, lam = sippy.combine_bases(cbv, None, spline)
-
-f_uhz = np.arange(60.0, 2000.0, 0.1)                   # frequencies in µHz
-# t is in days, so sippy wants cycles per day: 1 cycle per day is 11.574 µHz.
-pg = sippy.periodogram(t, y, sigma, f_uhz / 11.574, basis=A, Lambda=lam)
-
-plt.plot(f_uhz, pg.amplitude**2, lw=0.5)
-plt.xlabel("frequency [µHz]")
-plt.ylabel("power [ppm$^2$]")
-plt.show()
+ok = sippy.spoc.valid_cadences(cbv)                                  # a few points have no vectors
+t, y, cbv = t[ok], y[ok], cbv[ok]
+A, lam = sippy.combine_bases(cbv, None, sippy.spline_basis(t, sigma, knot_hours=6.0))
+f = np.arange(60.0, 1000.0, 0.1)                                     # µHz
+pg = sippy.periodogram(t, y, sigma, f / 11.574, basis=A, Lambda=lam)  # wants cycles per day
+plt.plot(f, pg.amplitude**2, lw=0.5); plt.xlabel("frequency [µHz]"); plt.ylabel("power [ppm$^2$]"); plt.show()
 ```
 
-**Warning:** these 6-hour splines remove signal below about 60 µHz, and sensitivity below about
+**The [ν Indi tutorial](docs/nu_indi.md)** takes this one step at a time, in five cells.
+
+**Warning:** the 6-hour splines remove signal below about 60 µHz, and sensitivity below about
 25 µHz is lost. For slower stars, see [Choosing a basis](docs/choosing-a-basis.md). Do not
 high-pass filter the light curve first.
 
-For your own star, change the name, sector and CBV file; `print(lc.sector, lc.camera, lc.ccd)`
+For your own star, change the name, sector and vector file; `print(lc.sector, lc.camera, lc.ccd)`
 shows which you need. If `spline_basis` says a stretch of data is too short, drop those points.
+
+For a light curve from halophot, read its file with `lc = lk.read("my_star_halo_lc.fits").remove_nans()`.
+Then drop the points that its `sigclip` option marked as outliers:
+`lc = lc[np.asarray(lc["inlier_mask"], dtype=bool)]`. They are still in the file, and keeping them
+raised the noise power by about a third in two tests.
 
 ## How to read the result
 
 * `pg.amplitude` is the height of the fitted sinusoid at each frequency, here in ppm.
+* `pg.leverage` (0 to 1) is the sensitivity left after the systematics fit. Check it first: trust a
+  peak only where it is near 1. Near 0, neither a peak nor its absence says much.
 * `pg.z` says how much the sinusoid improves the fit, and is only as reliable as `sigma`.
-* `pg.leverage` (0 to 1) is the sensitivity left after the systematics fit: near 0, neither a peak
-  nor its absence says much.
-* `sippy.calibrate_null(t, sigma, f_uhz / 11.574, basis=A, Lambda=lam)` simulates white noise, and
-  its `.fap_level(0.01, max_over_freq=True)` is the `z` that such noise exceeds anywhere in your
-  frequency range only 1% of the time. This level is for white noise only, so granulation and
-  leftover trends can exceed it, and a broad hump of oscillations can be real without any single
-  peak above it.
+* A good result has the same peaks, at the same frequencies, when you change the basis a little.
+  A peak that comes and goes with your choices is a warning sign.
+* `sippy.calibrate_null(t, sigma, f / 11.574, basis=A, Lambda=lam)` simulates white noise, and its
+  `.fap_level(0.01, max_over_freq=True)` is the `z` that such noise exceeds anywhere in your
+  frequency range only 1% of the time. This level is for white noise only, so granulation (the
+  star's own surface noise) and leftover trends can exceed it, and a broad hump of oscillations can
+  be real without any single peak above it.
 
 ## More
 
+* Tutorial: [ν Indi](docs/nu_indi.md), then the [synthetic example](docs/example.md)
 * [Choosing a basis](docs/choosing-a-basis.md)
-* Worked examples: [synthetic](docs/example.md) and [ν Indi](docs/nu_indi.md)
 * [API reference](docs/api.md): functions, units and caveats
-* [Method](docs/method.md): equations and tests on real data
-* [Development](docs/development.md): tests and building these pages
+* [Method](docs/method.md): equations and tests on real data, and [tests on ν Indi](docs/nu_indi_tests.md)
+* [Development](docs/development.md): tests, installing from a clone and building these pages
+* Using an AI assistant? Point it to [AGENTS.md](AGENTS.md).
 
 This is a first version (0.0.1): names and defaults may change. sippy is free software under the
 GNU General Public License version 3 ([LICENSE](LICENSE)).
