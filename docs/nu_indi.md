@@ -82,8 +82,8 @@ for ax, (name, p), colour in zip(axes, power.items(), ["C0", "0.4"]):
     ax.plot(f[zoom], p, lw=0.7, color=colour)
     for nu in [238.52, 262.93, 287.72, 338.38, 363.70]:                # published l = 0 modes, µHz
         ax.axvline(nu, color="C3", ls=":", lw=1, zorder=0)
-    ax.set_title(f"{name} (median power {np.median(p):.1f} ppm$^2$)")
-    ax.set_ylabel("power [ppm$^2$]")
+    ax.set_title(f"{name}: median power {np.median(p):.1f}, highest peak {p.max():.0f} ppm$^2$")
+    ax.set(ylim=(0, 450), ylabel="power [ppm$^2$]")          # cuts off the tallest peak
 axes[1].set_xlabel("frequency [µHz]")
 plt.tight_layout()
 plt.show()
@@ -91,7 +91,7 @@ plt.show()
 
 ![nu_indi output 9.1](generated/nu_indi_cell009_out01.png)
 
-The tall peaks are the same in both spectra and sit at the same frequencies, so for this star a plain Lomb-Scargle spectrum of the SAP flux already finds the modes. Some weaker marked modes, such as the one at 262.93 µHz, barely rise above the noise in either. The difference is in the noise: the typical (median) power from 200 to 450 µHz is about a third lower with sippy, 7.1 against 10.3 ppm². The heights of single peaks differ too, some up and some down, so do not read a mode's height from one sector as precise. sippy is not the only way to get there: in the [tests on ν Indi](nu_indi_tests.md), a plain spectrum of the pipeline's corrected flux (PDCSAP) is about as quiet.
+The tallest peak, near 338 µHz, goes off the top of both panels, so that the other modes can be seen: it reaches 1170 ppm² with sippy and 1167 ppm² with Lomb-Scargle. The tall peaks are the same in both spectra and sit at the same frequencies, so for this star a plain Lomb-Scargle spectrum of the SAP flux already finds the modes. Some weaker marked modes, such as the one at 262.93 µHz, barely rise above the noise in either. The difference is in the noise: the typical (median) power from 200 to 450 µHz is about a third lower with sippy, 7.1 against 10.3 ppm². The heights of single peaks differ too, some up and some down, so do not read a mode's height from one sector as precise. sippy is not the only way to get there: in the [tests on ν Indi](nu_indi_tests.md), a plain spectrum of the pipeline's corrected flux (PDCSAP) is about as quiet.
 
 ## 5. Where can we trust it?
 

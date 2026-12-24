@@ -7,7 +7,7 @@ curve.
 
 ![Power against frequency for ν Indi from 200 to 450 µHz: sharp oscillation peaks at the published mode frequencies, with lower noise between them for sippy than for a plain Lomb-Scargle spectrum](docs/images/nu_indi_modes.png)
 
-*The oscillations of ν Indi from one TESS sector: sippy (top) and a plain Lomb-Scargle spectrum (bottom), with five published modes marked.*
+*The oscillations of ν Indi from one TESS sector: sippy (top) and a plain Lomb-Scargle spectrum (bottom), with five published modes marked. The tallest peak, near 338 µHz, goes off the top: it reaches 1170 ppm² (top) and 1167 ppm² (bottom).*
 
 sippy is the last of four steps: [mundey](https://github.com/hvidy/mundey) (calibrate the pixels),
 [tessbkgd](https://github.com/hvidy/tessbkgd) (subtract the sky),

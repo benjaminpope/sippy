@@ -61,7 +61,7 @@ Running without an error is not success.
 ```bash
 uv venv --python 3.12 .venv
 uv pip install -e '.[test,docs]'
-.venv/bin/pytest -q                      # synthetic data only; 1 to 2 minutes on a laptop
+.venv/bin/pytest -q                      # synthetic data; 20 s on GitHub, 1 to 2 min on a laptop
 .venv/bin/zensical build --clean --strict
 ```
 
