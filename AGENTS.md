@@ -32,7 +32,9 @@ pg = sippy.periodogram(t, y, sigma, f / 11.574, basis=A, Lambda=lam)   # cycles 
 Plot `pg.amplitude` and `pg.leverage` against `f`, look at them, and describe them to the user.
 Running without an error is not success.
 
-- If the data are SPOC, use SAP flux. If they come from halophot, use its flux as it is.
+- If the data are SPOC, use SAP flux. If they come from halophot, use its flux as it is, but first
+  drop the points that its `sigclip` option marked as outliers (they are still in the file):
+  `lc = lc[np.asarray(lc["inlier_mask"], dtype=bool)]`.
 - One sector at a time. Times in days mean frequencies in cycles per day (1 c/d = 11.574 µHz).
 - If the star may oscillate below about 60 µHz, do not use this recipe: the splines remove that
   signal. See [Choosing a basis](docs/choosing-a-basis.md).

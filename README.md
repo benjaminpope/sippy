@@ -59,6 +59,11 @@ high-pass filter the light curve first.
 For your own star, change the name, sector and vector file; `print(lc.sector, lc.camera, lc.ccd)`
 shows which you need. If `spline_basis` says a stretch of data is too short, drop those points.
 
+For a light curve from halophot, read its file with `lc = lk.read("my_star_halo_lc.fits").remove_nans()`.
+Then drop the points that its `sigclip` option marked as outliers:
+`lc = lc[np.asarray(lc["inlier_mask"], dtype=bool)]`. They are still in the file, and keeping them
+raised the noise power by about a third in two tests.
+
 ## How to read the result
 
 * `pg.amplitude` is the height of the fitted sinusoid at each frequency, here in ppm.
