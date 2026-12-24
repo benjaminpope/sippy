@@ -80,6 +80,7 @@ shows which you need. If `spline_basis` says a stretch of data is too short, dro
 * [API reference](docs/api.md): functions, units and caveats
 * [Method](docs/method.md): equations and tests on real data, and [tests on ν Indi](docs/nu_indi_tests.md)
 * [Development](docs/development.md): tests, installing from a clone and building these pages
+* Using an AI assistant? Point it to [AGENTS.md](AGENTS.md).
 
 This is a first version (0.0.1): names and defaults may change. sippy is free software under the
 GNU General Public License version 3 ([LICENSE](LICENSE)).
