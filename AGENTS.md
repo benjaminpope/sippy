@@ -20,7 +20,8 @@ lc = lk.read("lightcurve.fits", flux_column="sap_flux").remove_nans()  # halopho
 t = lc.time.value                                                      # days
 y = (np.asarray(lc.flux.value, dtype=float) / np.median(lc.flux.value) - 1) * 1e6
 sigma = 1.4826 * np.median(np.abs(np.diff(y))) / np.sqrt(2)
-cbv = sippy.load_spoc_cbvs("cbv.fits", time_btjd=t)                    # same sector, camera, CCD
+# same sector, camera and CCD. Match by cadence number: the two files use different clocks
+cbv = sippy.load_spoc_cbvs("cbv.fits", cadenceno=lc.cadenceno)
 ok = sippy.spoc.valid_cadences(cbv)
 t, y, cbv = t[ok], y[ok], cbv[ok]
 A, lam = sippy.combine_bases(cbv, None, sippy.spline_basis(t, sigma, knot_hours=6.0))

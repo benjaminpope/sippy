@@ -8,7 +8,7 @@ curve.
 
 ![Power against frequency for ν Indi from 200 to 450 µHz: sharp oscillation peaks at the published mode frequencies, with lower noise between them for sippy than for a plain Lomb-Scargle spectrum](images/nu_indi_modes.png)
 
-*The oscillations of ν Indi from one TESS sector: sippy (top) and a plain Lomb-Scargle spectrum (bottom), with five published modes marked. The tallest peak, near 338 µHz, goes off the top: it reaches 1170 ppm² (top) and 1167 ppm² (bottom).*
+*The oscillations of ν Indi from one TESS sector: sippy (top) and a plain Lomb-Scargle spectrum (bottom), with five published modes marked. The tallest peak, near 338 µHz, goes off the top: it reaches 1211 ppm² (top) and 1161 ppm² (bottom).*
 
 sippy is the last of four steps: [mundey](https://github.com/hvidy/mundey) (calibrate the pixels),
 [tessbkgd](https://github.com/hvidy/tessbkgd) (subtract the sky),
@@ -42,8 +42,9 @@ lc = search.download(flux_column="sap_flux").remove_nans()           # SAP, not 
 t = lc.time.value                                                    # days
 y = (np.asarray(lc.flux.value, dtype=float) / np.median(lc.flux.value) - 1) * 1e6    # ppm
 sigma = 1.4826 * np.median(np.abs(np.diff(y))) / np.sqrt(2)          # noise per point, ppm
-cbv = sippy.load_spoc_cbvs("tess2018206045859-s0001-3-2-0120-s_cbv.fits", time_btjd=t)
-ok = sippy.spoc.valid_cadences(cbv)                                  # a few points have no vectors
+# match by cadence number, not time: the two files use different clocks
+cbv = sippy.load_spoc_cbvs("tess2018206045859-s0001-3-2-0120-s_cbv.fits", cadenceno=lc.cadenceno)
+ok = sippy.spoc.valid_cadences(cbv)                                  # drop any point without vectors
 t, y, cbv = t[ok], y[ok], cbv[ok]
 A, lam = sippy.combine_bases(cbv, None, sippy.spline_basis(t, sigma, knot_hours=6.0))
 f = np.arange(60.0, 1000.0, 0.1)                                     # µHz
@@ -88,5 +89,5 @@ raised the noise power by about a third in two tests.
 * [Development](development.md): tests, installing from a clone and building these pages
 * Using an AI assistant? Point it to [AGENTS.md](https://github.com/benjaminpope/sippy/blob/main/AGENTS.md).
 
-This is a first version (0.0.1): names and defaults may change. sippy is free software under the
+This is an early version (0.0.2): names and defaults may change. sippy is free software under the
 GNU General Public License version 3 ([LICENSE](https://github.com/benjaminpope/sippy/blob/main/LICENSE)).

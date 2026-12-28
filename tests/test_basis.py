@@ -1,3 +1,5 @@
+import warnings
+
 import numpy as np
 import pytest
 from astropy.io import fits
@@ -62,6 +64,40 @@ def test_spoc_loader_synthetic():
     assert out.shape == (4, 2)
     np.testing.assert_allclose(out[:2, 1], [0.0, 1.0])
     assert np.all(np.isnan(out[2])) and np.all(np.isnan(out[3]))
+
+
+def _cbv_file(cad, spacecraft_time):
+    """A made-up CBV file whose one vector holds the row number."""
+    cols = [fits.Column(name="CADENCENO", format="J", array=cad),
+            fits.Column(name="TIME", format="D", array=spacecraft_time),
+            fits.Column(name="VECTOR_1", format="D", array=np.arange(float(cad.size)))]
+    h = fits.BinTableHDU.from_columns(cols, name="CBV.SINGLE-SCALE.CAM1.CCD4")
+    h.header["CBV_TYPE"] = "SingleScale"
+    return fits.HDUList([fits.PrimaryHDU(), h])
+
+
+def test_spoc_loader_matches_by_cadence_number_across_the_two_clocks():
+    cad = np.arange(100, 130)
+    spacecraft = 1325.0 + (cad - 100) * 120.0 / 86400.0
+    barycentric = spacecraft + 272.0 / 86400.0            # the light curve's clock
+    hl = _cbv_file(cad, spacecraft)
+    rows = np.arange(5, 25)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")                    # matching by cadence number does not warn
+        out = cp.load_spoc_cbvs(hl, cadenceno=cad[rows], n_components=1)
+        both = cp.load_spoc_cbvs(hl, cadenceno=cad[rows], time_btjd=barycentric[rows], n_components=1)
+    np.testing.assert_array_equal(out[:, 0], rows)
+    np.testing.assert_array_equal(both[:, 0], rows)
+
+
+def test_spoc_loader_warns_when_matching_by_time_alone():
+    cad = np.arange(100, 130)
+    spacecraft = 1325.0 + (cad - 100) * 120.0 / 86400.0
+    barycentric = spacecraft + 272.0 / 86400.0
+    hl = _cbv_file(cad, spacecraft)
+    with pytest.warns(UserWarning, match="cadenceno"):
+        out = cp.load_spoc_cbvs(hl, time_btjd=barycentric[5:25], n_components=1)
+    np.testing.assert_array_equal(out[:, 0], np.arange(5, 25) + 2)     # two cadences late
 
 
 def test_k2sc_wrapper_import_guard():

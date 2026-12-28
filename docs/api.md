@@ -19,7 +19,7 @@ The equations are on the [Method](method.md) page.
 | `choose_k(flux, mask, k_max)` | Chooses `k` by cross-validation over held-out stars. |
 | `fit_coefficients(vectors, y, mask)` | Least-squares coefficients of one light curve on the basis vectors. |
 | `screen_variables(t_days, flux, ...)` | Flags variable or noisy stars in the ensemble before the basis is built. |
-| `load_spoc_cbvs(path, cadenceno=..., time_btjd=...)` | Reads TESS SPOC cotrending basis vectors onto your cadences (`NaN` where they have none). |
+| `load_spoc_cbvs(path, cadenceno=..., time_btjd=...)` | Reads TESS SPOC cotrending basis vectors onto your cadences (`NaN` where they have none). Match by `cadenceno`: the file's `TIME` is on a different clock from the light curve's. |
 | `K2scStar`, `build_basis_from_k2sc(stars, k, input)` | Builds the basis from per-star k2sc outputs (`input="k2sc_corrected"` by default). `run_k2sc` runs k2sc on one star; k2sc is optional and not installed with sippy. |
 | `spline_basis(t, sigma, knot_hours=6.0)` | Cubic B-splines for slow trends, one spline per segment between gaps, with flat priors. The default knots remove signal below about 60 µHz (see [Splines for slow trends](choosing-a-basis.md#splines-for-slow-trends)). |
 | `ramp_basis(t, sigma, ...)`, `split_segments(t, gap)` | Ramps and step offsets after data gaps, and the segments between gaps (see [Ramps after data gaps](choosing-a-basis.md#ramps-after-data-gaps)). |
@@ -57,7 +57,7 @@ The equations are on the [Method](method.md) page.
 
 ## Status and caveats
 
-This is a first version (0.0.1) and it is exploratory: names and defaults may change.
+This is an early version (0.0.2) and it is exploratory: names and defaults may change.
 
 * The defaults were chosen on a handful of stars: the
   [ramp settings](choosing-a-basis.md#ramps-after-data-gaps), and the k2sc position-corrected
