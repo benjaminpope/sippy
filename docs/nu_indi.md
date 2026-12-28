@@ -37,8 +37,9 @@ lightkurve/prf/__init__.py:7: UserWarning: Warning: the tpfmodel submodule is no
 We give sippy a *basis*: a set of time series that it is allowed to use to explain the systematics. Here it is the eight co-trending vectors, plus *splines* (smooth curves made of short pieces) with a knot, where two pieces join, at least every 6 hours. The splines follow any other slow drift.
 
 ```python
-cbv = sippy.load_spoc_cbvs("tess2018206045859-s0001-3-2-0120-s_cbv.fits", time_btjd=t)
-ok = sippy.spoc.valid_cadences(cbv)                       # a few points have no vectors
+# match by cadence number, not time: the two files use different clocks
+cbv = sippy.load_spoc_cbvs("tess2018206045859-s0001-3-2-0120-s_cbv.fits", cadenceno=lc.cadenceno)
+ok = sippy.spoc.valid_cadences(cbv)                       # drop any point without vectors
 t, y, cbv = t[ok], y[ok], cbv[ok]
 spline = sippy.spline_basis(t, sigma, knot_hours=6.0)
 A, lam = sippy.combine_bases(cbv, None, spline)
@@ -46,7 +47,7 @@ print(f"{t.size} points; {cbv.shape[1]} co-trending vectors and {spline.vectors.
 ```
 
 ```text
-18262 points; 8 co-trending vectors and 113 spline columns
+18266 points; 8 co-trending vectors and 113 spline columns
 ```
 
 ## 3. The spectrum
@@ -91,7 +92,7 @@ plt.show()
 
 ![nu_indi output 9.1](generated/nu_indi_cell009_out01.png)
 
-The tallest peak, near 338 µHz, goes off the top of both panels, so that the other modes can be seen: it reaches 1170 ppm² with sippy and 1167 ppm² with Lomb-Scargle. The tall peaks are the same in both spectra and sit at the same frequencies, so for this star a plain Lomb-Scargle spectrum of the SAP flux already finds the modes. Some weaker marked modes, such as the one at 262.93 µHz, barely rise above the noise in either. The difference is in the noise: the typical (median) power from 200 to 450 µHz is about a third lower with sippy, 7.1 against 10.3 ppm². The heights of single peaks differ too, some up and some down, so do not read a mode's height from one sector as precise. sippy is not the only way to get there: in the [tests on ν Indi](nu_indi_tests.md), a plain spectrum of the pipeline's corrected flux (PDCSAP) is about as quiet.
+The tallest peak, near 338 µHz, goes off the top of both panels, so that the other modes can be seen: it reaches 1211 ppm² with sippy and 1161 ppm² with Lomb-Scargle. The tall peaks are the same in both spectra and sit at the same frequencies, so for this star a plain Lomb-Scargle spectrum of the SAP flux already finds the modes. Some weaker marked modes, such as the one at 262.93 µHz, barely rise above the noise in either. The difference is in the noise: the typical (median) power from 200 to 450 µHz is about a third lower with sippy, 6.7 against 10.3 ppm². The heights of single peaks differ too, some up and some down, so do not read a mode's height from one sector as precise. sippy is not the only way to get there: in the [tests on ν Indi](nu_indi_tests.md), a plain spectrum of the pipeline's corrected flux (PDCSAP) is about as quiet.
 
 ## 5. Where can we trust it?
 

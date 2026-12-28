@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import os
 import re
+import warnings
 from typing import Any, Sequence
 
 import numpy as np
@@ -109,11 +110,12 @@ def load_spoc_cbvs(
     cbv_fits : str, path or astropy.io.fits.HDUList
         The CBV file.
     cadenceno : array_like of int, shape (n_cad,), optional
-        Cadence numbers of the light curve; matched exactly.
+        Cadence numbers of the light curve; matched exactly. This is the way to match (see Notes).
     time_btjd : array_like, shape (n_cad,), optional
-        Times of the light curve in days (BTJD). Without ``cadenceno``, matched to the nearest
-        CBV ``TIME`` within half a cadence; if ``cadenceno`` matches nothing, vectors are
-        interpolated linearly onto ``time_btjd`` across steps of at most 1.5 cadences.
+        **Spacecraft** times in days, not the light curve's ``TIME``, despite the name: pass its
+        ``TIME - TIMECORR``. Without ``cadenceno``, matched to the nearest CBV ``TIME`` within half a cadence; if
+        ``cadenceno`` matches nothing, vectors are interpolated linearly onto ``time_btjd``
+        across steps of at most 1.5 cadences.
     n_components : int, default 8
         Vectors taken from each matching extension (from all bands for MultiScale).
     cbv_types : str or sequence of str, default "SingleScale"
@@ -127,6 +129,24 @@ def load_spoc_cbvs(
         `valid_cadences`) before building a periodogram. With neither ``cadenceno`` nor
         ``time_btjd``, the native ``(n_cbv, K)`` vectors.
 
+    Warns
+    -----
+    UserWarning
+        If given ``time_btjd`` but no ``cadenceno`` and the file has a ``CADENCENO`` column.
+
+    Notes
+    -----
+    The two files use different clocks. The ``TIME`` of a SPOC light curve is corrected to the
+    solar-system barycentre; the ``TIME`` of a CBV file is time on the spacecraft (although its
+    header may say ``TIMEREF = SOLARSYSTEM``). They differ by the light travel time between the
+    spacecraft and the barycentre, up to about 500 s, which changes with the star and the
+    sector. So matching a light curve's ``TIME`` to the file's can silently take rows several
+    2-minute cadences away. For 2-minute data, cadence numbers are the same in both files.
+
+    When the cadence numbers are not in the CBV file (such as 20-second data), the
+    interpolation needs spacecraft times: the light curve's ``TIME - TIMECORR``. With
+    lightkurve, ``time_btjd=lc.time.value - lc.timecorr.value``.
+
     Examples
     --------
     >>> from sippy.spoc import valid_cadences
@@ -136,12 +156,21 @@ def load_spoc_cbvs(
     """
     types = [cbv_types] if isinstance(cbv_types, str) else list(cbv_types)
     is_hdul = isinstance(cbv_fits, fits.HDUList)
-    blocks = []
+    blocks, by_time_only = [], False
     with contextlib.nullcontext(cbv_fits) if is_hdul else fits.open(cbv_fits, memmap=False) as hdul:
         for ty in types:
             for hdu in _find_cbv_hdus(hdul, ty):
                 native, keys = _read_native(hdu, n_components)
+                by_time_only |= cadenceno is None and time_btjd is not None and "CADENCENO" in keys
                 blocks.append(_place_on_grid(native, keys, cadenceno, time_btjd))
+    if by_time_only:
+        warnings.warn(
+            "load_spoc_cbvs is matching by time_btjd alone. The CBV file's TIME is spacecraft time, "
+            "but a light curve's TIME is corrected to the solar-system barycentre (up to about 500 s "
+            "away), so this can silently take the wrong rows. Pass cadenceno= (the light curve's "
+            "cadence numbers) instead. If those are not in the file (such as 20-second data), also "
+            "pass spacecraft times, TIME - TIMECORR, as time_btjd.",
+            UserWarning, stacklevel=2)
     return np.vstack(blocks).T
 
 
